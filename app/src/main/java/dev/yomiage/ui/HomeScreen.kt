@@ -99,9 +99,7 @@ import dev.yomiage.data.Settings as YSettings
 import dev.yomiage.data.Voice
 import dev.yomiage.data.Voices
 import dev.yomiage.data.VoiceEngine
-import dev.yomiage.tts.Delivery
 import dev.yomiage.tts.SupertonicPack
-import dev.yomiage.tts.VoiceRouter
 import dev.yomiage.overlay.PlayerActions
 import dev.yomiage.overlay.PlayerBar
 import dev.yomiage.overlay.speedLabel
@@ -1083,13 +1081,10 @@ private fun VoiceSection(settings: YSettings, modelReady: Boolean) {
                 ).joinToString(" · "),
                 color = Faint, fontSize = 13.sp,
             )
-            if (selected.online) VoiceIssueCard(selected, settings)
             Spacer(Modifier.height(12.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip("Kokoro", engine == VoiceEngine.KOKORO) { tab = VoiceEngine.KOKORO.ordinal }
                 FilterChip("Supertonic", engine == VoiceEngine.SUPERTONIC) { tab = VoiceEngine.SUPERTONIC.ordinal }
-                FilterChip("Gemini ✦", engine == VoiceEngine.GEMINI) { tab = VoiceEngine.GEMINI.ordinal }
-                FilterChip("Orpheus ✦", engine == VoiceEngine.ORPHEUS) { tab = VoiceEngine.ORPHEUS.ordinal }
             }
             Spacer(Modifier.height(10.dp))
             Text(
@@ -1097,62 +1092,9 @@ private fun VoiceSection(settings: YSettings, modelReady: Boolean) {
                     VoiceEngine.KOKORO -> "On your phone: free, private, works offline. 54 voices in 9 languages."
                     VoiceEngine.SUPERTONIC -> "On your phone: free, private, works offline. 10 natural, quick voices " +
                         "(a one-time download)."
-                    VoiceEngine.GEMINI -> "Online and very expressive: about 30 voices that read the way you ask (pick a " +
-                        "delivery below). Uses your Gemini key. Google's free allowance only covers a few minutes a day; " +
-                        "with billing on, it's roughly \$0.55–\$0.80 per hour of listening. When the limit's reached, " +
-                        "Heart reads instead. The text is sent to Google."
-                    VoiceEngine.ORPHEUS -> "Online and the most expressive: 6 voices that can sound cheerful, dramatic " +
-                        "or excited (pick a delivery below). Uses your Groq key. Free only, for now: a few minutes a day, " +
-                        "because Groq has paused paid upgrades. Groq may ask you to accept the model's terms once at " +
-                        "console.groq.com. The text is sent to Groq."
                 },
                 color = Faint, fontSize = 12.sp, lineHeight = 16.sp,
             )
-            if (engine == VoiceEngine.GEMINI || engine == VoiceEngine.ORPHEUS) {
-                val hasKey = if (engine == VoiceEngine.GEMINI) settings.geminiKey.isNotBlank() else settings.groqKey.isNotBlank()
-                if (!hasKey) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Add your ${if (engine == VoiceEngine.GEMINI) "Gemini" else "Groq"} key under Simple explanations first.",
-                        color = Bad, fontSize = 12.sp,
-                    )
-                }
-                // Out of free minutes: turn on billing at Google or Groq to keep these voices going.
-                Spacer(Modifier.height(12.dp))
-                Text("Keep going past the free minutes", color = SoftText, fontSize = 13.sp)
-                Text(
-                    if (engine == VoiceEngine.GEMINI) {
-                        "Link a billing account to your Gemini key's project in Google AI Studio (tap Set up billing " +
-                            "next to the project; Google asks for at least \$5 of prepaid credit). Your same key keeps " +
-                            "working, with much higher limits."
-                    } else {
-                        "Groq has paused upgrades to its paid Developer plan for now (there's no waiting list, and no " +
-                            "way to add credits on the free plan). If Plans ever shows an Upgrade button, your same key " +
-                            "keeps working with much higher limits. Until then, for expressive reading past the free " +
-                            "minutes, use Gemini voices with billing on, or Supertonic for free on the phone."
-                    } + " Then pick a voice again to switch back to it right away.",
-                    color = Faint, fontSize = 12.sp, lineHeight = 16.sp,
-                )
-                Spacer(Modifier.height(8.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (engine == VoiceEngine.GEMINI) {
-                        StepButton("Set up billing") { openUrl(context, "https://aistudio.google.com/apikey") }
-                    } else {
-                        StepButton("Check Groq plans", outlined = true) {
-                            openUrl(context, "https://console.groq.com/settings/billing/plans")
-                        }
-                        StepButton("Try Gemini voices") { tab = VoiceEngine.GEMINI.ordinal }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Text("Delivery", color = SoftText, fontSize = 13.sp)
-                Spacer(Modifier.height(6.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Delivery.names.forEachIndexed { i, label ->
-                        FilterChip(label, settings.delivery == i) { Prefs.update { it.copy(delivery = i) } }
-                    }
-                }
-            }
             if (engine == VoiceEngine.SUPERTONIC && !stReady) {
                 Spacer(Modifier.height(10.dp))
                 when (val st = stStatus) {
@@ -1199,19 +1141,10 @@ private fun VoiceSection(settings: YSettings, modelReady: Boolean) {
                     for (v in voices) VoiceRow(v, v.id == selected.id, modelReady)
                 }
             }
-            else -> {
-                val list = when (engine) {
-                    VoiceEngine.SUPERTONIC -> Voices.supertonic
-                    VoiceEngine.GEMINI -> Voices.gemini
-                    else -> Voices.orpheus
-                }.sortedWith(compareBy<Voice>({ !it.top }, { it.name }))
-                val usable = when (engine) {
-                    VoiceEngine.SUPERTONIC -> stReady
-                    VoiceEngine.GEMINI -> settings.geminiKey.isNotBlank()
-                    else -> settings.groqKey.isNotBlank()
-                }
+            VoiceEngine.SUPERTONIC -> {
+                val list = Voices.supertonic.sortedWith(compareBy<Voice>({ !it.top }, { it.name }))
                 Spacer(Modifier.height(6.dp))
-                for (v in list) VoiceRow(v, v.id == selected.id, usable)
+                for (v in list) VoiceRow(v, v.id == selected.id, stReady)
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -1235,59 +1168,6 @@ private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Text(label, color = if (selected) OnSeal else PaperWhite, fontSize = 13.sp)
-    }
-}
-
-/**
- * Why the chosen online voice isn't reading (Heart reads meanwhile), with a way to fix it. This is
- * where setup problems live instead of popping up every time reading starts.
- */
-@Composable
-private fun VoiceIssueCard(voice: Voice, settings: YSettings) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { VoiceRouter.load(context) }
-    val all by VoiceRouter.issues.collectAsState()
-    // Through currentIssue, so a new key clears an old key problem right away.
-    val issue = remember(all, voice.engine, settings.geminiKey, settings.groqKey) { VoiceRouter.currentIssue(voice.engine) }
-    var checking by remember { mutableStateOf(false) }
-    var fixed by remember(voice.id) { mutableStateOf(false) }
-    if (issue == null) {
-        if (fixed) {
-            Spacer(Modifier.height(8.dp))
-            Text("✓ ${voice.engine.label} is working.", color = Good, fontSize = 13.sp)
-        }
-        return
-    }
-    Spacer(Modifier.height(10.dp))
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(CardHigh, RoundedCornerShape(14.dp))
-            .padding(12.dp),
-    ) {
-        Text(
-            "${voice.engine.label} isn't reading yet. Heart reads instead.",
-            color = PaperWhite, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(issue.message, color = SoftText, fontSize = 12.sp, lineHeight = 16.sp)
-        Spacer(Modifier.height(10.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            issue.link?.let { link ->
-                StepButton(if ("terms" in issue.message) "Accept terms on Groq" else "Open Groq") { openUrl(context, link) }
-            }
-            StepButton(if (checking) "Checking…" else "Try again", outlined = issue.link != null) {
-                if (checking) return@StepButton
-                checking = true
-                scope.launch {
-                    val left = VoiceRouter.check(context, voice)
-                    fixed = left == null
-                    checking = false
-                }
-            }
-            StepButton("Use Heart instead", outlined = true) { Reader.setVoice(Voices.fallback) }
-        }
     }
 }
 

@@ -16,14 +16,12 @@ enum class Accent(val label: String, val note: String?) {
 enum class VoiceEngine(val label: String) {
     KOKORO("Kokoro"),         // on the phone, free
     SUPERTONIC("Supertonic"), // on the phone, free
-    GEMINI("Gemini"),         // online, expressive, uses your Gemini key
-    ORPHEUS("Orpheus"),       // online, expressive, uses your Groq key
 }
 
 /**
  * One voice. For Kokoro, [id] is the speaker id inside voices.bin (see sherpa-onnx
- * scripts/kokoro/v1.0/generate_voices_bin.py); other engines use their own id ranges
- * (Supertonic 3000+, Gemini 1000+, Orpheus 2000+). [vibe] is a word or two about how it sounds.
+ * scripts/kokoro/v1.0/generate_voices_bin.py); Supertonic uses 3000+. [vibe] is a word or two about how
+ * it sounds. (1000+ and 2000+ were online voices, no longer offered: a saved one falls back to Heart.)
  */
 data class Voice(
     val id: Int,
@@ -38,11 +36,8 @@ data class Voice(
     val name: String =
         display ?: code.substringAfter('_').replaceFirstChar { it.uppercaseChar() }
 
-    /** The voice's own name at its service ("Puck", "troy"), or the speaker number on the phone. */
+    /** The part after the prefix: Supertonic's speaker number. */
     val remote: String get() = code.substringAfter('_')
-
-    /** Online voices need a connection and a key, and are sent the text being read. */
-    val online: Boolean get() = engine == VoiceEngine.GEMINI || engine == VoiceEngine.ORPHEUS
 
     /** espeak-ng language for this voice, or null for the model default (American English). */
     val lang: String?
@@ -102,42 +97,10 @@ object Voices {
         )
     }
 
-    /** Gemini's prebuilt voices and how Google describes each. */
-    val gemini: List<Voice> = listOf(
-        "Puck" to "Upbeat", "Zephyr" to "Bright", "Kore" to "Firm", "Charon" to "Informative",
-        "Fenrir" to "Excitable", "Leda" to "Youthful", "Orus" to "Firm", "Aoede" to "Breezy",
-        "Callirrhoe" to "Easy-going", "Autonoe" to "Bright", "Enceladus" to "Breathy", "Iapetus" to "Clear",
-        "Umbriel" to "Easy-going", "Algieba" to "Smooth", "Despina" to "Smooth", "Erinome" to "Clear",
-        "Algenib" to "Gravelly", "Rasalgethi" to "Informative", "Laomedeia" to "Upbeat", "Achernar" to "Soft",
-        "Alnilam" to "Firm", "Schedar" to "Even", "Gacrux" to "Mature", "Pulcherrima" to "Forward",
-        "Achird" to "Friendly", "Zubenelgenubi" to "Casual", "Vindemiatrix" to "Gentle", "Sadachbia" to "Lively",
-        "Sadaltager" to "Knowledgeable", "Sulafat" to "Warm",
-    ).mapIndexed { i, (name, vibe) ->
-        val female = name in setOf(
-            "Zephyr", "Kore", "Leda", "Aoede", "Callirrhoe", "Autonoe", "Despina", "Erinome", "Laomedeia",
-            "Achernar", "Gacrux", "Pulcherrima", "Vindemiatrix", "Sulafat",
-        )
-        Voice(
-            1000 + i, "gm_$name", Accent.US, female,
-            top = name in setOf("Puck", "Sadachbia", "Laomedeia", "Achird", "Sulafat", "Charon"),
-            engine = VoiceEngine.GEMINI, vibe = vibe,
-        )
-    }
-
-    /** Groq's Orpheus voices (Canopy Labs): very expressive, especially with a delivery set. */
-    val orpheus: List<Voice> = listOf(
-        "autumn" to true, "diana" to true, "hannah" to true, "austin" to false, "daniel" to false, "troy" to false,
-    ).mapIndexed { i, (name, female) ->
-        Voice(
-            2000 + i, "or_$name", Accent.US, female, top = name == "hannah" || name == "troy",
-            engine = VoiceEngine.ORPHEUS, vibe = if (female) "Expressive, female" else "Expressive, male",
-        )
-    }
-
-    private val everyone: Map<Int, Voice> = (all + supertonic + gemini + orpheus).associateBy { it.id }
+    private val everyone: Map<Int, Voice> = (all + supertonic).associateBy { it.id }
 
     fun byId(id: Int): Voice = everyone[id] ?: all[3]
 
-    /** Kokoro's Heart: what reading falls back to when an online voice can't be used. */
+    /** Kokoro's Heart: what reading falls back to (Supertonic not downloaded yet, or an old voice). */
     val fallback: Voice get() = all[3]
 }

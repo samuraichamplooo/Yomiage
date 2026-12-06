@@ -23,7 +23,6 @@ import dev.yomiage.data.Voices
 import dev.yomiage.data.VoiceEngine
 import dev.yomiage.tts.KokoroEngine
 import dev.yomiage.tts.SupertonicPack
-import dev.yomiage.tts.SynthCancelled
 import dev.yomiage.tts.VoiceRouter
 import dev.yomiage.tts.ModelManager
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,11 +78,6 @@ object Reader {
     private const val TAG = "Reader"
     private const val SR = KokoroEngine.SAMPLE_RATE
     private const val LOOKAHEAD_FRAMES = SR * 60L     // generate up to a minute ahead
-    // Gemini voices: each request counts against a small daily allowance, so several paragraphs go in
-    // one request, and the next one is asked for further ahead (it takes a while to make).
-    private const val GEMINI_LOOKAHEAD_FRAMES = SR * 200L
-    private const val FIRST_WAIT_MS = 3_000L   // at the start, how long Gemini gets before Heart begins
-    private const val HEART_BUFFER_FRAMES = SR * 10L  // while Gemini works, Heart keeps this much ready
     private const val KEEP_BEHIND_FRAMES = SR * 180L  // keep three minutes behind for rewinding
     private const val WRITE_FRAMES = 2048
 
@@ -125,7 +119,7 @@ object Reader {
         startChar: Int = 0,
         fromScreen: Boolean = false,
         voice: Voice? = null,
-        /** More text will be added with [append] (e.g. while Gemini is still writing). */
+        /** More text will be added with [append] (e.g. while an AI is still writing). */
         open: Boolean = false,
         label: String? = null,
         waiting: String? = null,
@@ -134,8 +128,7 @@ object Reader {
         stopSession(keepFocus = true)
         val id = nextId++
         val v = voice ?: Voices.byId(settings.voiceId)
-        val canSpeak = ModelManager.isReady(app) || v.online ||
-            (v.engine == VoiceEngine.SUPERTONIC && SupertonicPack.isReady(app))
+        val canSpeak = ModelManager.isReady(app) || (v.engine == VoiceEngine.SUPERTONIC && SupertonicPack.isReady(app))
         if (!canSpeak) {
             _state.value = ReaderState(
                 status = Status.Error, session = id,
@@ -143,7 +136,7 @@ object Reader {
             )
             return id
         }
-        val chunks = TextChunker.merge(TextChunker.build(blocks, startBlock, startChar, settings.readUrls), mergeSize(v))
+        val chunks = TextChunker.build(blocks, startBlock, startChar, settings.readUrls)
         if (chunks.isEmpty() && !open) {
             _state.value = ReaderState(status = Status.Error, session = id, message = "There's no text to read here.")
             return id
@@ -178,9 +171,7 @@ object Reader {
         s.withLock {
             if (more.isNotEmpty()) {
                 val offset = s.blocks.size
-                val built = TextChunker.merge(
-                    TextChunker.build(more, 0, 0, Prefs.current.readUrls, rampFrom = s.n), mergeSize(s.voice), keepFirst = -1,
-                )
+                val built = TextChunker.build(more, 0, 0, Prefs.current.readUrls, rampFrom = s.n)
                 s.blocks = s.blocks + more
                 for (c in built) {
                     s.chunks.add(c.withBlock(c.block + offset))
@@ -482,19 +473,14 @@ object Reader {
         }
     }
 
-    /** Switches voice mid-reading: the current sentence starts again in the new voice. */
     /** Whether there's a voice to read with (Kokoro installed, or the chosen voice works without it). */
     fun canSpeak(): Boolean {
         val v = Voices.byId(Prefs.current.voiceId)
-        return ModelManager.isReady(app) || v.online || (v.engine == VoiceEngine.SUPERTONIC && SupertonicPack.isReady(app))
+        return ModelManager.isReady(app) || (v.engine == VoiceEngine.SUPERTONIC && SupertonicPack.isReady(app))
     }
 
-    /** Online Gemini voices get a few sentences per request; everything else reads sentence by sentence. */
-    private fun mergeSize(v: Voice) = if (v.engine == VoiceEngine.GEMINI) 420 else 0
-
+    /** Switches voice mid-reading: the current sentence starts again in the new voice. */
     fun setVoice(voice: Voice) {
-        VoiceRouter.load(app)
-        VoiceRouter.retry(voice.engine)
         Prefs.update { it.copy(voiceId = voice.id) }
         val s = session ?: return
         if (s.voice.id == voice.id) return
@@ -761,11 +747,6 @@ object Reader {
 
         // ------------------------------------------------------------ generation thread
 
-        // Gemini voices: one request at a time runs beside reading, for these sentences, since when.
-        private val geminiBusy = ArrayList<Chunk>()
-        private var geminiSince = 0L
-        private var madeAny = false
-
         private fun generateLoop() {
             val ctx = app
             while (true) {
@@ -776,31 +757,13 @@ object Reader {
                 var sp = 1f
                 var one: Chunk? = null
                 var vep = 0
-                var fill = false   // make this one with Heart: Gemini isn't ready in time
                 lock.lock()
                 try {
                     while (true) {
                         if (stopped) return
                         index = nextToGenerateLocked()
-                        if (index >= 0) {
-                            if (voice.engine != VoiceEngine.GEMINI || !VoiceRouter.usable(ctx, VoiceEngine.GEMINI)) break
-                            val c = chunks[index]
-                            if (geminiBusy.isEmpty()) {
-                                startGeminiLocked(index)
-                                continue
-                            }
-                            // Gemini is still making it. Heart keeps a few sentences ready ahead meanwhile,
-                            // so reading never runs dry (after a moment at the very start, in case Gemini
-                            // is quick); Gemini's audio is used from the first sentence Heart hasn't made.
-                            val wait = if (madeAny || geminiBusy.none { it === c }) 0L else FIRST_WAIT_MS
-                            if (readyAheadLocked(index) < HEART_BUFFER_FRAMES &&
-                                SystemClock.elapsedRealtime() - geminiSince >= wait
-                            ) {
-                                fill = true
-                                break
-                            }
-                        }
-                        cond.await(200, TimeUnit.MILLISECONDS)
+                        if (index >= 0) break
+                        cond.await(300, TimeUnit.MILLISECONDS)
                     }
                     text = chunks[index].text
                     gapMs = chunks[index].gapMs
@@ -816,7 +779,7 @@ object Reader {
                 var speech = 1
                 var error: String? = null
                 try {
-                    val samples = if (fill) KokoroEngine.synth(ctx, text, Voices.fallback, sp) else VoiceRouter.synth(ctx, text, v, sp)
+                    val samples = VoiceRouter.synth(ctx, text, v, sp)
                     if (samples == null) {
                         error = "The voice pack isn't installed."
                     } else {
@@ -846,7 +809,6 @@ object Reader {
                             audio[at] = pcm
                             lengths[at] = pcm.size
                             speechLen[at] = speech
-                            madeAny = true
                             evictLocked()
                         }
                     }
@@ -857,65 +819,6 @@ object Reader {
             }
         }
 
-        /** How much speech is ready to play, from where playback is up to sentence [index]. */
-        private fun readyAheadLocked(index: Int): Long {
-            var frames = 0L
-            for (k in max(wChunk, 0) until min(index, n)) {
-                val a = audio[k] ?: continue
-                frames += if (k == wChunk) (a.size - wOff).coerceAtLeast(0).toLong() else a.size.toLong()
-            }
-            return frames
-        }
-
-        /**
-         * Asks Gemini for the sentences from [index] in one request, on its own thread, so reading
-         * carries on meanwhile (with Heart if it has to). Whatever Heart already read is kept.
-         */
-        private fun startGeminiLocked(index: Int) {
-            val g = groupLocked(index)
-            val cs = g.map { chunks[it] }
-            val texts = cs.map { it.text }
-            val breaks = g.mapIndexed { k, c -> k > 0 && chunks[c].block != chunks[g[k - 1]].block }
-            val lastGapMs = cs.last().gapMs
-            val v = voice
-            val vep = voiceEpoch
-            geminiBusy.clear()
-            geminiBusy.addAll(cs)
-            geminiSince = SystemClock.elapsedRealtime()
-            Thread({
-                val parts = try {
-                    VoiceRouter.synthGroup(app, texts, breaks, v) { !stopped && vep == voiceEpoch }
-                } catch (e: SynthCancelled) {
-                    null
-                } catch (e: Exception) {
-                    Log.e(TAG, "Gemini request failed", e)
-                    null
-                }
-                lock.lock()
-                try {
-                    geminiBusy.clear()
-                    if (!stopped && parts != null && parts.size == cs.size && vep == voiceEpoch) {
-                        for (k in cs.indices) {
-                            // Sentences may have moved (an explanation came in): find each again.
-                            val idx = indexOfLocked(cs[k], g[k])
-                            if (idx < 0 || audio[idx] != null) continue   // Heart already read it
-                            // The natural pauses are already in Gemini's audio; only the last keeps its gap.
-                            val gap = if (k == cs.size - 1) SR * lastGapMs / 1000 else 0
-                            val pcm = toPcm(parts[k], gap)
-                            audio[idx] = pcm
-                            lengths[idx] = pcm.size
-                            speechLen[idx] = (pcm.size - gap).coerceAtLeast(1)
-                            madeAny = true
-                        }
-                        evictLocked()
-                    }
-                    cond.signalAll()
-                } finally {
-                    lock.unlock()
-                }
-            }, "yomiage-gemini").start()
-        }
-
         /** Where [c] is now (it was at [guess]), or -1 if it's gone. */
         private fun indexOfLocked(c: Chunk, guess: Int): Int {
             if (guess in 0 until n && chunks[guess] === c) return guess
@@ -923,34 +826,9 @@ object Reader {
             return -1
         }
 
-        /**
-         * Which sentences from [start] go in one Gemini request: a short one when reading is waiting
-         * (so it starts soon), bigger ones once there's audio in hand.
-         */
-        private fun groupLocked(start: Int): List<Int> {
-            var ahead = 0L
-            for (k in max(heardChunk, 0) until start) ahead += audio.getOrNull(k)?.size ?: 0
-            val secs = ahead / SR
-            val budget = when {
-                secs < 3 -> 300
-                secs < 25 -> 900
-                secs < 70 -> 1800
-                else -> 3500
-            }
-            val out = arrayListOf(start)
-            var total = chunks[start].text.length
-            var k = start + 1
-            while (k < n && !chunks[k].hold && audio[k] == null && total + 2 + chunks[k].text.length <= budget) {
-                out.add(k)
-                total += 2 + chunks[k].text.length
-                k++
-            }
-            return out
-        }
-
         private fun nextToGenerateLocked(): Int {
             if (failed != null) return -1
-            val lookahead = if (voice.engine == VoiceEngine.GEMINI) GEMINI_LOOKAHEAD_FRAMES else LOOKAHEAD_FRAMES
+            val lookahead = LOOKAHEAD_FRAMES
             var i = min(heardChunk, wChunk).coerceAtLeast(0)
             var ahead = 0L
             while (i < n) {
@@ -970,8 +848,7 @@ object Reader {
 
         private fun evictLocked() {
             var behind = 0L
-            // Gemini audio costs a request to make again: keep more of it for rewinding.
-            val keep = if (voice.engine == VoiceEngine.GEMINI) KEEP_BEHIND_FRAMES * 2 else KEEP_BEHIND_FRAMES
+            val keep = KEEP_BEHIND_FRAMES
             for (i in heardChunk - 1 downTo 0) {
                 val len = lengths[i]
                 if (len > 0) behind += len
@@ -1142,7 +1019,7 @@ object Reader {
                         }
 
                         if (wChunk >= n && open) {
-                            // Waiting for more text (Gemini is still writing).
+                            // Waiting for more text (an AI is still writing).
                             updateHeardLocked(track)
                             if (headFrames(track) >= written) {
                                 status = if (written == 0L) Status.Preparing else Status.Buffering
