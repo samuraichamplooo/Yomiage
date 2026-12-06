@@ -75,6 +75,8 @@ class PageSession(
     private var loading = false
     private var watchJob: Job? = null
     private var explainJob: Job? = null
+    /** Where reading started: figures before it (above where you tapped) aren't explained unless reading goes back to them. */
+    private var startAt = 0
     private val started = HashSet<Hold>()
     private val slots = Semaphore(AT_ONCE)
     private var loadJob: Job? = null
@@ -87,6 +89,7 @@ class PageSession(
         val explain = Prefs.current.explainVisuals && Ai.canTry()
         val (texts, scr, index) = expand(found, explain, 0)
         val first = index.getOrElse(startBlock) { 0 }
+        startAt = first
         screens.addAll(scr)
         remember(found)
         finished = !more
@@ -350,13 +353,12 @@ class PageSession(
     private fun explainNext() {
         explainJob = scope.launch {
             while (Reader.state.value.session == id && (holds.isNotEmpty() || started.isNotEmpty())) {
-                val at = Reader.state.value.chunk?.block ?: 0
-                // Ones reading already passed without starting them (it skipped ahead): let them go.
-                holds.filter { it.block < at }.forEach { h ->
-                    holds.remove(h)
-                    Reader.resolveHold(id, h.block, null)
-                }
+                // Until reading has a position, it's where it started (not the top of the page).
+                val at = Reader.state.value.chunk?.block ?: startAt
                 for (h in holds.sortedBy { it.block }) {
+                    // Behind where reading is (above where you tapped, or skipped past): leave it,
+                    // in case reading goes back there.
+                    if (h.block < at) continue
                     if (h.block - at > EXPLAIN_AHEAD_BLOCKS) break
                     holds.remove(h)
                     started.add(h)

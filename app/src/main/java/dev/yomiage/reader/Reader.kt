@@ -272,8 +272,9 @@ object Reader {
                 val rest = if (done) emptyList() else listOf(Chunk(name, block, 0, IntArray(name.length), hold = true))
                 s.replaceChunkLocked(i, pieces + rest)
                 changed = true
-            } else if (done && upTo > from && !s.finished && !s.draining && s.wChunk < s.n) {
-                // Reading moved on without it: read it once the current paragraph ends.
+            } else if (done && upTo > from && block in s.timedOut && !s.finished && !s.draining && s.wChunk < s.n) {
+                // Reading waited for it, then moved on: read it once the current paragraph ends. (Not for
+                // a figure you skipped, by tapping further on or jumping past it.)
                 val at = s.wChunk
                 val here = s.chunks[at].block
                 if (here < block || here - block > LATE_MAX_BLOCKS) return@withLock
@@ -606,6 +607,7 @@ object Reader {
         val fed = HashMap<Int, Int>()
         val holdNames = HashMap<Int, String>()
         val streams = HashSet<Int>()   // paragraphs an AI is writing: no time limit on waiting
+        val timedOut = HashSet<Int>()  // figures reading waited at, then went on without
         var label: String? = null
         var waiting: String? = null
         val lock = ReentrantLock()
@@ -1179,6 +1181,8 @@ object Reader {
                                 holdSince = now
                             }
                             if (now - holdSince > HOLD_TIMEOUT_MS) {
+                                // Reading waited here and moved on: its explanation may still be read late.
+                                timedOut.add(chunks[wChunk].block)
                                 replaceChunkLocked(wChunk, emptyList())
                                 holdIndex = -1
                                 main.post { _revision.value++ }
