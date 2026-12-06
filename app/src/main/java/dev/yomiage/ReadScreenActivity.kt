@@ -25,7 +25,7 @@ class ReadScreenActivity : Activity() {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } else {
             val tap = intent?.action == ACTION_TAP ||
-                intent?.component?.className?.endsWith("TapToReadLauncher") == true
+                intent?.component?.className?.contains("TapToRead") == true
             // Launched "on top of home": closing this would drop you on the home screen.
             val homeNext = ((intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_TASK_ON_HOME) != 0
             service.gesture(tapMode = tap, homeNext = homeNext)

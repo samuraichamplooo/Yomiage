@@ -553,7 +553,7 @@ private fun StartSection(context: Context, settings: YSettings) {
     }
 }
 
-private const val TAP_LAUNCHER = "dev.yomiage.TapToReadLauncher"
+private const val TAP_LAUNCHER = "dev.yomiage.TapToReadWolf"
 
 private fun isEnabled(context: Context, cls: String): Boolean =
     context.packageManager.getComponentEnabledSetting(ComponentName(context, cls)) ==
@@ -584,7 +584,7 @@ private fun openPackage(context: Context, pkg: String) {
     }
 }
 
-private fun launcherComponent(context: Context) = ComponentName(context, "dev.yomiage.ReadScreenLauncher")
+private fun launcherComponent(context: Context) = ComponentName(context, "dev.yomiage.ReadScreenWolf")
 
 private fun isLauncherEnabled(context: Context): Boolean =
     context.packageManager.getComponentEnabledSetting(launcherComponent(context)) !=
