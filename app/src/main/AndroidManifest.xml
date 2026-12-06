@@ -28,7 +28,7 @@
     <application
         android:name=".App"
         android:allowBackup="false"
-        android:icon="@mipmap/ic_wolf"
+        android:icon="@drawable/ic_app_wolf"
         android:label="@string/app_name"
         android:largeHeap="true"
         android:supportsRtl="true"
@@ -41,12 +41,12 @@
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- The app's launcher entry. It's an alias with its own name so launchers that saved the old
-             icon for the previous entry start fresh with the wolf. -->
+        <!-- The app's launcher entry. It's an alias with its own name, and the icons are drawables (new
+             resource IDs), so phones that saved the old icon by entry or by ID start fresh with the wolf. -->
         <activity-alias
             android:name=".WolfLauncher"
             android:exported="true"
-            android:icon="@mipmap/ic_wolf"
+            android:icon="@drawable/ic_app_wolf"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -80,7 +80,7 @@
             android:name=".TapToReadWolf"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_wolf_tap"
+            android:icon="@drawable/ic_app_wolf_tap"
             android:label="@string/tap_to_read"
             android:targetActivity=".ReadScreenActivity">
             <intent-filter>
@@ -94,7 +94,7 @@
             android:name=".CreateShortcutActivity"
             android:excludeFromRecents="true"
             android:exported="true"
-            android:icon="@mipmap/ic_wolf_read"
+            android:icon="@drawable/ic_app_wolf_read"
             android:label="@string/yomiage_shortcut"
             android:theme="@style/Theme.Yomiage.Invisible">
             <intent-filter>
@@ -139,7 +139,7 @@
             android:name=".ReadScreenWolf"
             android:enabled="true"
             android:exported="true"
-            android:icon="@mipmap/ic_wolf_read"
+            android:icon="@drawable/ic_app_wolf_read"
             android:label="@string/read_my_screen"
             android:targetActivity=".ReadScreenActivity">
             <intent-filter>
