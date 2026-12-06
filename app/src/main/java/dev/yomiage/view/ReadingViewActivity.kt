@@ -85,8 +85,8 @@ private val Paper: Color get() = Look.palette.text
 private val Soft: Color get() = Look.palette.textSoft
 private val Muted: Color get() = Look.palette.muted
 private val Vermilion: Color get() = Look.palette.accent
-private val Sentence: Color get() = Look.palette.accent.copy(alpha = 0.22f)
-private val Word: Color get() = Look.palette.accent.copy(alpha = 0.32f)
+private val Sentence: Color get() = Look.highlight.copy(alpha = 0.22f)
+private val Word: Color get() = Look.highlight.copy(alpha = 0.85f)
 private val Card: Color get() = Look.palette.cardHigh
 
 /**
@@ -372,7 +372,7 @@ private fun highlighted(raw: String, chunk: Chunk?, progress: Progress?, mode: I
                     addStyle(
                         SpanStyle(
                             background = Word, textDecoration = TextDecoration.Underline,
-                            fontWeight = FontWeight.SemiBold, color = Paper,
+                            fontWeight = FontWeight.SemiBold, color = Look.onHighlight,
                         ),
                         ws, we,
                     )

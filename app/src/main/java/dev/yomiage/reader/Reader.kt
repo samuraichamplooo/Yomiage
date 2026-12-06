@@ -78,6 +78,9 @@ object Reader {
     private const val TAG = "Reader"
     private const val SR = KokoroEngine.SAMPLE_RATE
     private const val LOOKAHEAD_FRAMES = SR * 60L     // generate up to a minute ahead
+    // Gemini voices: each request counts against a small daily allowance, so several paragraphs go in
+    // one request, and the next one is asked for further ahead (it takes a while to make).
+    private const val GEMINI_LOOKAHEAD_FRAMES = SR * 200L
     private const val KEEP_BEHIND_FRAMES = SR * 180L  // keep three minutes behind for rewinding
     private const val WRITE_FRAMES = 2048
 
@@ -606,7 +609,7 @@ object Reader {
         val lock = ReentrantLock()
         val cond: Condition = lock.newCondition()
 
-        var epoch = 0
+        @Volatile var epoch = 0
         var speedDirty = true
         var nativeSpeed = 1f          // used only if this phone can't time-stretch an AudioTrack
         @Volatile var stopped = false
@@ -758,6 +761,10 @@ object Reader {
                 var v: Voice = Voices.byId(3)
                 var ep = 0
                 var sp = 1f
+                var group: List<Int>? = null
+                var groupTexts: List<String> = emptyList()
+                var groupBreaks: List<Boolean> = emptyList()
+                var lastGapMs = 0
                 lock.lock()
                 try {
                     while (true) {
@@ -771,8 +778,51 @@ object Reader {
                     v = voice
                     ep = epoch
                     sp = nativeSpeed
+                    if (v.engine == VoiceEngine.GEMINI) {
+                        val g = groupLocked(index)
+                        if (g.size > 1) {
+                            group = g
+                            groupTexts = g.map { chunks[it].text }
+                            groupBreaks = g.mapIndexed { k, c -> k > 0 && chunks[c].block != chunks[g[k - 1]].block }
+                            lastGapMs = chunks[g.last()].gapMs
+                        }
+                    }
                 } finally {
                     lock.unlock()
+                }
+
+                // Several sentences in one Gemini request, then cut back into sentences.
+                if (group != null) {
+                    val parts = try {
+                        VoiceRouter.synthGroup(ctx, groupTexts, groupBreaks, v) { !stopped && ep == epoch }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "group synth failed", e)
+                        null
+                    }
+                    if (parts != null && parts.size == group.size) {
+                        lock.lock()
+                        try {
+                            if (stopped) return
+                            loadingModel = false
+                            if (ep == epoch) {
+                                for ((k, idx) in group.withIndex()) {
+                                    if (idx >= n || audio[idx] != null) continue
+                                    // The natural pauses are already in Gemini's audio; only the last keeps its gap.
+                                    val gap = if (k == group.size - 1) SR * lastGapMs / 1000 else 0
+                                    val pcm = toPcm(parts[k], gap)
+                                    audio[idx] = pcm
+                                    lengths[idx] = pcm.size
+                                    speechLen[idx] = (pcm.size - gap).coerceAtLeast(1)
+                                }
+                                evictLocked()
+                            }
+                            cond.signalAll()
+                        } finally {
+                            lock.unlock()
+                        }
+                        continue
+                    }
+                    // Otherwise make just this sentence (with the backup voice if Gemini is out).
                 }
 
                 var pcm: ShortArray? = null
@@ -818,8 +868,34 @@ object Reader {
             }
         }
 
+        /**
+         * Which sentences from [start] go in one Gemini request: a short one when reading is waiting
+         * (so it starts soon), bigger ones once there's audio in hand.
+         */
+        private fun groupLocked(start: Int): List<Int> {
+            var ahead = 0L
+            for (k in max(heardChunk, 0) until start) ahead += audio.getOrNull(k)?.size ?: 0
+            val secs = ahead / SR
+            val budget = when {
+                secs < 3 -> 450
+                secs < 25 -> 900
+                secs < 70 -> 1800
+                else -> 3500
+            }
+            val out = arrayListOf(start)
+            var total = chunks[start].text.length
+            var k = start + 1
+            while (k < n && !chunks[k].hold && audio[k] == null && total + 2 + chunks[k].text.length <= budget) {
+                out.add(k)
+                total += 2 + chunks[k].text.length
+                k++
+            }
+            return out
+        }
+
         private fun nextToGenerateLocked(): Int {
             if (failed != null) return -1
+            val lookahead = if (voice.engine == VoiceEngine.GEMINI) GEMINI_LOOKAHEAD_FRAMES else LOOKAHEAD_FRAMES
             var i = min(heardChunk, wChunk).coerceAtLeast(0)
             var ahead = 0L
             while (i < n) {
@@ -830,7 +906,7 @@ object Reader {
                 val a = audio[i] ?: return i
                 if (i >= heardChunk) {
                     ahead += a.size
-                    if (ahead > LOOKAHEAD_FRAMES) return -1
+                    if (ahead > lookahead) return -1
                 }
                 i++
             }
@@ -839,10 +915,12 @@ object Reader {
 
         private fun evictLocked() {
             var behind = 0L
+            // Gemini audio costs a request to make again: keep more of it for rewinding.
+            val keep = if (voice.engine == VoiceEngine.GEMINI) KEEP_BEHIND_FRAMES * 2 else KEEP_BEHIND_FRAMES
             for (i in heardChunk - 1 downTo 0) {
                 val len = lengths[i]
                 if (len > 0) behind += len
-                if (behind > KEEP_BEHIND_FRAMES) audio[i] = null
+                if (behind > keep) audio[i] = null
             }
         }
 

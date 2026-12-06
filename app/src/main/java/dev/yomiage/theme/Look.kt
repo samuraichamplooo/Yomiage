@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import dev.yomiage.data.HighlightColor
 import dev.yomiage.data.Prefs
 import java.util.function.Consumer
 
@@ -61,6 +62,23 @@ data class Palette(
 }
 
 object Look {
+    /** The reading highlight: the theme's accent, or the fixed colour chosen in settings. */
+    val highlight: Color
+        get() = when (Prefs.current.highlightColor) {
+            HighlightColor.YELLOW -> Color(0xFFFFC928)
+            HighlightColor.RED -> Color(0xFFFF5747)
+            HighlightColor.BLUE -> Color(0xFF4C9BFF)
+            else -> palette.accent
+        }
+
+    /** Text on a solid [highlight]: dark on light colours (yellow, pale themes), white on dark ones. */
+    val onHighlight: Color
+        get() {
+            val c = highlight
+            val lum = 0.2126f * c.red + 0.7152f * c.green + 0.0722f * c.blue
+            return if (lum > 0.5f) Color(0xFF141414) else Color.White
+        }
+
     /** The current colors. Reading it from a composable redraws it when the look changes. */
     var palette by mutableStateOf(classic())
         private set

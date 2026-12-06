@@ -9,6 +9,7 @@ data class Settings(
     val voiceId: Int = 3,            // af_heart
     val speed: Float = 1.0f,
     val highlightMode: Int = HighlightMode.WORD,
+    val highlightColor: Int = HighlightColor.THEME,
     val readBelow: Boolean = true,   // keep going past the bottom of the screen when the app shares that text
     val autoOcr: Boolean = true,     // fall back to image text recognition when an app shares no text
     val bubbleMode: Int = BubbleMode.BROWSERS,
@@ -44,6 +45,14 @@ data class Settings(
     val delivery: Int = 0,              // how online voices read: teacher, storyteller, upbeat, calm
     val alwaysLively: Boolean = false,  // read the screen as a lively narrator (AI retelling)
 )
+
+/** The reading highlight's colour: the theme's, or a fixed one that reads well on any theme. */
+object HighlightColor {
+    const val THEME = 0
+    const val YELLOW = 1
+    const val RED = 2
+    const val BLUE = 3
+}
 
 object HighlightMode {
     const val OFF = 0
@@ -83,6 +92,7 @@ object Prefs {
                 "highlightMode",
                 if (sp.getBoolean("highlight", true)) d.highlightMode else HighlightMode.OFF,
             ),
+            highlightColor = sp.getInt("highlightColor", d.highlightColor),
             readBelow = sp.getBoolean("readBelow", d.readBelow),
             autoOcr = sp.getBoolean("autoOcr", d.autoOcr),
             bubbleMode = sp.getInt(
@@ -132,6 +142,7 @@ object Prefs {
             .putInt("voiceId", s.voiceId)
             .putFloat("speed", s.speed)
             .putInt("highlightMode", s.highlightMode)
+            .putInt("highlightColor", s.highlightColor)
             .putBoolean("readBelow", s.readBelow)
             .putBoolean("autoOcr", s.autoOcr)
             .putInt("bubbleMode", s.bubbleMode)

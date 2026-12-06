@@ -22,6 +22,8 @@ class VoiceUnavailable(
     val limit: Boolean = false,
     val setup: Boolean = false,
     val link: String? = null,
+    /** When it's worth trying again (wall clock), if known: e.g. when a daily allowance resets. */
+    val retryAt: Long = 0L,
 ) : Exception(message)
 
 /** Groq's page for Orpheus, where it asks you to accept the model's terms. */
@@ -69,32 +71,75 @@ object CloudVoices {
         "gemini-2.5-flash-preview-tts" to false,
     )
     @Volatile private var geminiModel = -1
+    /** Models whose daily allowance is used up, and when it resets (midnight Pacific). */
+    private val usedUp = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    fun gemini(text: String, voice: Voice): FloatArray {
+    /**
+     * Each Gemini voice model has its own daily allowance, so when one is used up the next is tried.
+     * Over the per-minute allowance, it waits as long as Google says and tries again.
+     */
+    fun gemini(text: String, voice: Voice, alive: () -> Boolean = { true }): FloatArray {
         val key = Prefs.current.geminiKey.trim()
         if (key.isEmpty()) throw VoiceUnavailable("Gemini voices need your Gemini key (under Simple explanations).", setup = true)
         val style = Delivery.geminiStyle(Prefs.current.delivery)
         val order = if (geminiModel >= 0) listOf(geminiModel) + geminiModels.indices.filter { it != geminiModel }
         else geminiModels.indices.toList()
         var last: Exception? = null
+        var daily = false
         for (i in order) {
             val (model, interactions) = geminiModels[i]
-            try {
-                val bytes = if (interactions) geminiInteraction(key, model, text, voice.remote, style)
-                else geminiGenerate(key, model, text, voice.remote, style)
-                geminiModel = i
-                return toSamples(bytes)
-            } catch (e: VoiceUnavailable) {
-                throw e
-            } catch (e: ModelGone) {
-                last = e
+            if ((usedUp[model] ?: 0L) > System.currentTimeMillis()) {
+                daily = true
                 continue
             }
+            var waits = 0
+            while (true) {
+                try {
+                    val bytes = if (interactions) geminiInteraction(key, model, text, voice.remote, style)
+                    else geminiGenerate(key, model, text, voice.remote, style)
+                    geminiModel = i
+                    return toSamples(bytes)
+                } catch (e: OverLimit) {
+                    if (e.daily) {
+                        usedUp[model] = nextPacificMidnight()
+                        daily = true
+                        last = e
+                        break   // next model
+                    }
+                    // Per minute: wait it out (twice at most), unless reading stopped meanwhile.
+                    if (++waits > 2 || !alive()) throw VoiceUnavailable("Usage limit reached for now.", limit = true)
+                    val until = System.currentTimeMillis() + e.retryMs.coerceIn(5_000L, 60_000L)
+                    while (System.currentTimeMillis() < until) {
+                        if (!alive()) throw VoiceUnavailable("Stopped.")
+                        Thread.sleep(500)
+                    }
+                } catch (e: VoiceUnavailable) {
+                    throw e
+                } catch (e: ModelGone) {
+                    last = e
+                    break
+                }
+            }
+        }
+        if (daily) {
+            throw VoiceUnavailable(
+                "Google's free daily allowance for Gemini voices is used up (it resets at midnight Pacific).",
+                limit = true,
+                retryAt = usedUp.values.filter { it > System.currentTimeMillis() }.minOrNull() ?: nextPacificMidnight(),
+            )
         }
         throw VoiceUnavailable("Gemini voices aren't available right now (${last?.message ?: "no model"}).")
     }
 
     private class ModelGone(message: String) : Exception(message)
+
+    /** A 429 from Google: [daily] if it's the per-day allowance, else per minute (try in [retryMs]). */
+    private class OverLimit(message: String, val daily: Boolean, val retryMs: Long) : Exception(message)
+
+    private fun nextPacificMidnight(): Long {
+        val zone = java.time.ZoneId.of("America/Los_Angeles")
+        return java.time.ZonedDateTime.now(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() + 60_000L
+    }
 
     private fun geminiInteraction(key: String, model: String, text: String, voice: String, style: String): ByteArray {
         val body = JSONObject()
@@ -216,7 +261,8 @@ object CloudVoices {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 15_000
-            readTimeout = 60_000
+            // A Gemini request can hold several paragraphs: give it time to make the audio.
+            readTimeout = if (gemini) 180_000 else 60_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
             headers.forEach { (k, v) -> setRequestProperty(k, v) }
@@ -239,6 +285,12 @@ object CloudVoices {
                     setup = true,
                     link = Regex("""https://console\.groq\.com[^\s"')]*""").find(msg)?.value?.trimEnd('.', ',')
                         ?: ORPHEUS_TERMS_URL,
+                )
+                gemini && code == 429 -> OverLimit(
+                    msg,
+                    daily = err.contains("PerDay", ignoreCase = true) || err.contains("per_day", ignoreCase = true),
+                    retryMs = Regex("\"retryDelay\"\\s*:\\s*\"([0-9.]+)s\"").find(err)?.groupValues?.get(1)
+                        ?.toDoubleOrNull()?.let { (it * 1000).toLong() + 500 } ?: 20_000L,
                 )
                 code == 429 -> VoiceUnavailable("Usage limit reached for now. $msg".trim(), limit = true)
                 code == 401 || code == 403 -> VoiceUnavailable("The key was refused: $msg", setup = true)

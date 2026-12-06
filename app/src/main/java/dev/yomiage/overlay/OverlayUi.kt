@@ -597,7 +597,8 @@ private fun karaoke(state: ReaderState, progress: Progress): AnnotatedString {
     return buildAnnotatedString {
         if (from > 0) append("… ")
         append(t.substring(from, ws))
-        withStyle(SpanStyle(background = Vermilion.copy(alpha = 0.6f), fontWeight = FontWeight.Medium)) {
+        // A solid highlight with text that contrasts with it, whatever the theme.
+        withStyle(SpanStyle(background = Look.highlight.copy(alpha = 0.9f), color = Look.onHighlight, fontWeight = FontWeight.Medium)) {
             append(t.substring(ws, we))
         }
         withStyle(SpanStyle(color = Paper.copy(alpha = 0.6f))) { append(t.substring(we)) }
@@ -730,9 +731,10 @@ fun HighlightLayer(sentence: List<RectF>, word: List<RectF>, outline: Rect?, out
         val oy = loc[1].toFloat()
         val pad = 2.dp.toPx()
         val radius = CornerRadius(4.dp.toPx())
+        val mark = Look.highlight
         for (r in sentence) {
             drawRoundRect(
-                Vermilion.copy(alpha = 0.16f),
+                mark.copy(alpha = 0.18f),
                 Offset(r.left - ox - pad, r.top - oy - pad),
                 Size(r.width() + pad * 2, r.height() + pad * 2),
                 radius,
@@ -746,13 +748,13 @@ fun HighlightLayer(sentence: List<RectF>, word: List<RectF>, outline: Rect?, out
             val top = r.top + trimTop
             val bottom = r.bottom - trimBottom
             drawRoundRect(
-                Vermilion.copy(alpha = 0.30f),
+                mark.copy(alpha = 0.32f),
                 Offset(r.left - ox - pad, top - oy),
                 Size(r.width() + pad * 2, bottom - top),
                 radius,
             )
             drawRoundRect(
-                Vermilion,
+                mark,
                 Offset(r.left - ox - pad, bottom - oy - 1.dp.toPx()),
                 Size(r.width() + pad * 2, 3.dp.toPx()),
                 CornerRadius(1.5f.dp.toPx()),
@@ -762,8 +764,8 @@ fun HighlightLayer(sentence: List<RectF>, word: List<RectF>, outline: Rect?, out
             val p = 6.dp.toPx()
             val tl = Offset(outline.left - ox - p, outline.top - oy - p)
             val sz = Size(outline.width() + p * 2, outline.height() + p * 2)
-            if (outlineFill) drawRoundRect(Vermilion.copy(alpha = 0.10f), tl, sz, CornerRadius(10.dp.toPx()))
-            drawRoundRect(Vermilion.copy(alpha = 0.8f), tl, sz, CornerRadius(10.dp.toPx()), style = Stroke(width = 2.dp.toPx()))
+            if (outlineFill) drawRoundRect(mark.copy(alpha = 0.10f), tl, sz, CornerRadius(10.dp.toPx()))
+            drawRoundRect(mark.copy(alpha = 0.8f), tl, sz, CornerRadius(10.dp.toPx()), style = Stroke(width = 2.dp.toPx()))
         }
     }
 }

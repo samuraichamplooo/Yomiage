@@ -110,27 +110,71 @@ object VoiceRouter {
                     clear(engine)
                     out
                 } catch (e: VoiceUnavailable) {
-                    record(engine, e)
-                    if (!e.setup) {
-                        pausedUntil[engine] = SystemClock.elapsedRealtime() + if (e.limit) 10 * 60_000L else 90_000L
-                        val now = SystemClock.elapsedRealtime()
-                        val last = lastNoticeAt[engine]
-                        if (last == null || now - last > NOTICE_EVERY_MS) {
-                            lastNoticeAt[engine] = now
-                            toast(
-                                context,
-                                "${engine.label} voice: ${e.message} Reading with Heart for now." +
-                                    if (!e.limit) "" else if (engine == VoiceEngine.ORPHEUS) {
-                                        " Groq's free minutes are used up for today; Gemini voices or Supertonic can take over."
-                                    } else {
-                                        " Billing options are in Yomiage's Voice settings."
-                                    },
-                            )
-                        }
-                    }
+                    failed(context, engine, e)
                     fallback(context, text, speed)
                 }
             }
+        }
+    }
+
+    /**
+     * Gemini only: several sentences in one request (the free allowance counts requests, not
+     * length), cut back into one piece per sentence. [breaks] marks a new paragraph before a
+     * sentence. Null if Gemini can't right now; then each sentence is made on its own (with the
+     * backup voice).
+     */
+    fun synthGroup(
+        context: Context,
+        texts: List<String>,
+        breaks: List<Boolean>,
+        voice: Voice,
+        alive: () -> Boolean,
+    ): List<FloatArray>? {
+        if (voice.engine != VoiceEngine.GEMINI || texts.isEmpty()) return null
+        load(context)
+        val engine = voice.engine
+        val known = currentIssue(engine)
+        if (known != null && known.setup && System.currentTimeMillis() - known.at < RECHECK_SETUP_MS) return null
+        if (SystemClock.elapsedRealtime() < (pausedUntil[engine] ?: 0L)) return null
+        val joined = buildString {
+            texts.forEachIndexed { i, t ->
+                if (i > 0) append(if (breaks.getOrElse(i) { false }) "\n\n" else " ")
+                append(t)
+            }
+        }
+        return try {
+            val all = CloudVoices.gemini(joined, voice, alive)
+            clear(engine)
+            SpeechCuts.split(all, texts.mapIndexed { i, t -> t.length + if (breaks.getOrElse(i + 1) { false }) 12 else 1 }, SR)
+        } catch (e: VoiceUnavailable) {
+            failed(context, engine, e)
+            null
+        }
+    }
+
+    /** Remembers why an online voice failed, pauses it, and mentions it now and then (not setup problems). */
+    private fun failed(context: Context, engine: VoiceEngine, e: VoiceUnavailable) {
+        record(engine, e)
+        if (e.setup) return
+        val wait = when {
+            e.retryAt > 0 -> (e.retryAt - System.currentTimeMillis()).coerceAtLeast(60_000L)
+            e.limit -> 10 * 60_000L
+            else -> 90_000L
+        }
+        pausedUntil[engine] = SystemClock.elapsedRealtime() + wait
+        val now = SystemClock.elapsedRealtime()
+        val last = lastNoticeAt[engine]
+        if (last == null || now - last > NOTICE_EVERY_MS) {
+            lastNoticeAt[engine] = now
+            toast(
+                context,
+                "${engine.label} voice: ${e.message} Reading with Heart for now." +
+                    if (!e.limit) "" else if (engine == VoiceEngine.ORPHEUS) {
+                        " Groq's free minutes are used up for today; Gemini voices or Supertonic can take over."
+                    } else {
+                        " Turning on billing in Google AI Studio lifts the limit (Voice settings)."
+                    },
+            )
         }
     }
 

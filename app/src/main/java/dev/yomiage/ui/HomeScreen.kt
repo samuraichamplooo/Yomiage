@@ -70,7 +70,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -86,6 +89,7 @@ import dev.yomiage.ai.NanoState
 import dev.yomiage.ai.OnDevice
 import dev.yomiage.data.Accent
 import dev.yomiage.data.BubbleMode
+import dev.yomiage.data.HighlightColor
 import dev.yomiage.data.HighlightMode
 import dev.yomiage.data.PlayerVisibility
 import dev.yomiage.data.Prefs
@@ -1381,6 +1385,36 @@ private fun ReadingSection(settings: YSettings) {
                 FilterChip("Sentence", settings.highlightMode == HighlightMode.SENTENCE) { Prefs.update { it.copy(highlightMode = HighlightMode.SENTENCE) } }
                 FilterChip("Both", settings.highlightMode == HighlightMode.BOTH) { Prefs.update { it.copy(highlightMode = HighlightMode.BOTH) } }
             }
+            Spacer(Modifier.height(14.dp))
+            Text("Highlight color", color = SoftText, fontSize = 13.sp)
+            Text(
+                "Match theme follows your theme's colour. If it comes out pale or grey (for example liquid glass with a " +
+                    "light wallpaper), pick yellow, red or blue to keep the same colour on every theme.",
+                color = Faint, fontSize = 12.sp, lineHeight = 16.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((value, label) in listOf(
+                    HighlightColor.THEME to "Match theme",
+                    HighlightColor.YELLOW to "Yellow",
+                    HighlightColor.RED to "Red",
+                    HighlightColor.BLUE to "Blue",
+                )) {
+                    FilterChip(label, settings.highlightColor == value) { Prefs.update { it.copy(highlightColor = value) } }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            // A sample, as it looks on the player.
+            Text(
+                buildAnnotatedString {
+                    append("Repair is ")
+                    withStyle(SpanStyle(background = Look.highlight.copy(alpha = 0.9f), color = Look.onHighlight, fontWeight = FontWeight.Medium)) {
+                        append("the")
+                    }
+                    append(" last step")
+                },
+                color = PaperWhite, fontSize = 14.sp,
+            )
         }
         Divider()
         SwitchRow(
