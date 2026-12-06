@@ -297,7 +297,7 @@ object CloudVoices {
             requestMethod = "POST"
             connectTimeout = 15_000
             // A Gemini request can hold several paragraphs: give it time to make the audio.
-            readTimeout = if (gemini) 180_000 else 60_000
+            readTimeout = if (gemini) 90_000 else 60_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json")
             headers.forEach { (k, v) -> setRequestProperty(k, v) }

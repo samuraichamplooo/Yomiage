@@ -179,6 +179,14 @@ object VoiceRouter {
         }
     }
 
+    /** Whether an online voice is worth trying right now: no known setup problem, not paused. */
+    fun usable(context: Context, engine: VoiceEngine): Boolean {
+        load(context)
+        val known = currentIssue(engine)
+        if (known != null && known.setup && System.currentTimeMillis() - known.at < RECHECK_SETUP_MS) return false
+        return SystemClock.elapsedRealtime() >= (pausedUntil[engine] ?: 0L)
+    }
+
     /** The problem for [engine], unless the key has changed since (then it's worth trying again). */
     fun currentIssue(engine: VoiceEngine): VoiceIssue? {
         val issue = _issues.value[engine] ?: return null

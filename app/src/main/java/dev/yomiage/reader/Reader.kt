@@ -82,6 +82,7 @@ object Reader {
     // Gemini voices: each request counts against a small daily allowance, so several paragraphs go in
     // one request, and the next one is asked for further ahead (it takes a while to make).
     private const val GEMINI_LOOKAHEAD_FRAMES = SR * 200L
+    private const val FIRST_WAIT_MS = 3_000L   // at the start, how long Gemini gets before Heart begins
     private const val KEEP_BEHIND_FRAMES = SR * 180L  // keep three minutes behind for rewinding
     private const val WRITE_FRAMES = 2048
 
@@ -757,6 +758,11 @@ object Reader {
 
         // ------------------------------------------------------------ generation thread
 
+        // Gemini voices: one request at a time runs beside reading, for these sentences, since when.
+        private val geminiBusy = ArrayList<Chunk>()
+        private var geminiSince = 0L
+        private var madeAny = false
+
         private fun generateLoop() {
             val ctx = app
             while (true) {
@@ -764,87 +770,51 @@ object Reader {
                 var text = ""
                 var gapMs = 0
                 var v: Voice = Voices.byId(3)
-                var ep = 0
                 var sp = 1f
-                var group: List<Int>? = null
-                var groupChunks: List<Chunk> = emptyList()
                 var one: Chunk? = null
                 var vep = 0
-                var groupTexts: List<String> = emptyList()
-                var groupBreaks: List<Boolean> = emptyList()
-                var lastGapMs = 0
+                var fill = false   // make this one with Heart: Gemini isn't ready in time
                 lock.lock()
                 try {
                     while (true) {
                         if (stopped) return
                         index = nextToGenerateLocked()
-                        if (index >= 0) break
-                        cond.await(300, TimeUnit.MILLISECONDS)
+                        if (index >= 0) {
+                            if (voice.engine != VoiceEngine.GEMINI || !VoiceRouter.usable(ctx, VoiceEngine.GEMINI)) break
+                            val c = chunks[index]
+                            if (geminiBusy.isEmpty()) {
+                                startGeminiLocked(index)
+                                continue
+                            }
+                            // Gemini is still making it. If reading is about to wait for it, Heart reads
+                            // this one (after a moment at the very start, in case Gemini is quick).
+                            val wait = if (madeAny) 0L else FIRST_WAIT_MS
+                            if (urgentLocked(index) && SystemClock.elapsedRealtime() - geminiSince >= wait) {
+                                fill = true
+                                break
+                            }
+                            if (geminiBusy.none { it === c } && urgentLocked(index)) {
+                                fill = true
+                                break
+                            }
+                        }
+                        cond.await(200, TimeUnit.MILLISECONDS)
                     }
                     text = chunks[index].text
                     gapMs = chunks[index].gapMs
                     v = voice
-                    ep = epoch
                     vep = voiceEpoch
                     one = chunks[index]
                     sp = nativeSpeed
-                    if (v.engine == VoiceEngine.GEMINI) {
-                        val g = groupLocked(index)
-                        if (g.size > 1) {
-                            group = g
-                            groupChunks = g.map { chunks[it] }
-                            groupTexts = g.map { chunks[it].text }
-                            groupBreaks = g.mapIndexed { k, c -> k > 0 && chunks[c].block != chunks[g[k - 1]].block }
-                            lastGapMs = chunks[g.last()].gapMs
-                        }
-                    }
                 } finally {
                     lock.unlock()
-                }
-
-                // Several sentences in one Gemini request, then cut back into sentences.
-                if (group != null) {
-                    val parts = try {
-                        VoiceRouter.synthGroup(ctx, groupTexts, groupBreaks, v) { !stopped && vep == voiceEpoch }
-                    } catch (e: SynthCancelled) {
-                        continue   // stopped, or another voice or speed: nothing to keep
-                    } catch (e: Exception) {
-                        Log.e(TAG, "group synth failed", e)
-                        null
-                    }
-                    if (parts != null && parts.size == group.size) {
-                        lock.lock()
-                        try {
-                            if (stopped) return
-                            loadingModel = false
-                            if (vep == voiceEpoch) {
-                                for ((k, guess) in group.withIndex()) {
-                                    // Sentences may have moved (an explanation came in): find each again.
-                                    val idx = indexOfLocked(groupChunks[k], guess)
-                                    if (idx < 0 || audio[idx] != null) continue
-                                    // The natural pauses are already in Gemini's audio; only the last keeps its gap.
-                                    val gap = if (k == group.size - 1) SR * lastGapMs / 1000 else 0
-                                    val pcm = toPcm(parts[k], gap)
-                                    audio[idx] = pcm
-                                    lengths[idx] = pcm.size
-                                    speechLen[idx] = (pcm.size - gap).coerceAtLeast(1)
-                                }
-                                evictLocked()
-                            }
-                            cond.signalAll()
-                        } finally {
-                            lock.unlock()
-                        }
-                        continue
-                    }
-                    // Otherwise make just this sentence (with the backup voice if Gemini is out).
                 }
 
                 var pcm: ShortArray? = null
                 var speech = 1
                 var error: String? = null
                 try {
-                    val samples = VoiceRouter.synth(ctx, text, v, sp)
+                    val samples = if (fill) KokoroEngine.synth(ctx, text, Voices.fallback, sp) else VoiceRouter.synth(ctx, text, v, sp)
                     if (samples == null) {
                         error = "The voice pack isn't installed."
                     } else {
@@ -874,6 +844,7 @@ object Reader {
                             audio[at] = pcm
                             lengths[at] = pcm.size
                             speechLen[at] = speech
+                            madeAny = true
                             evictLocked()
                         }
                     }
@@ -882,6 +853,63 @@ object Reader {
                     lock.unlock()
                 }
             }
+        }
+
+        /** Reading will need sentence [index] within about two seconds (or is waiting for it now). */
+        private fun urgentLocked(index: Int): Boolean {
+            if (index <= wChunk) return true
+            if (index != wChunk + 1) return false
+            val left = (lengths.getOrNull(wChunk) ?: 0) - wOff
+            return audio.getOrNull(wChunk) == null || left < SR * 2
+        }
+
+        /**
+         * Asks Gemini for the sentences from [index] in one request, on its own thread, so reading
+         * carries on meanwhile (with Heart if it has to). Whatever Heart already read is kept.
+         */
+        private fun startGeminiLocked(index: Int) {
+            val g = groupLocked(index)
+            val cs = g.map { chunks[it] }
+            val texts = cs.map { it.text }
+            val breaks = g.mapIndexed { k, c -> k > 0 && chunks[c].block != chunks[g[k - 1]].block }
+            val lastGapMs = cs.last().gapMs
+            val v = voice
+            val vep = voiceEpoch
+            geminiBusy.clear()
+            geminiBusy.addAll(cs)
+            geminiSince = SystemClock.elapsedRealtime()
+            Thread({
+                val parts = try {
+                    VoiceRouter.synthGroup(app, texts, breaks, v) { !stopped && vep == voiceEpoch }
+                } catch (e: SynthCancelled) {
+                    null
+                } catch (e: Exception) {
+                    Log.e(TAG, "Gemini request failed", e)
+                    null
+                }
+                lock.lock()
+                try {
+                    geminiBusy.clear()
+                    if (!stopped && parts != null && parts.size == cs.size && vep == voiceEpoch) {
+                        for (k in cs.indices) {
+                            // Sentences may have moved (an explanation came in): find each again.
+                            val idx = indexOfLocked(cs[k], g[k])
+                            if (idx < 0 || audio[idx] != null) continue   // Heart already read it
+                            // The natural pauses are already in Gemini's audio; only the last keeps its gap.
+                            val gap = if (k == cs.size - 1) SR * lastGapMs / 1000 else 0
+                            val pcm = toPcm(parts[k], gap)
+                            audio[idx] = pcm
+                            lengths[idx] = pcm.size
+                            speechLen[idx] = (pcm.size - gap).coerceAtLeast(1)
+                            madeAny = true
+                        }
+                        evictLocked()
+                    }
+                    cond.signalAll()
+                } finally {
+                    lock.unlock()
+                }
+            }, "yomiage-gemini").start()
         }
 
         /** Where [c] is now (it was at [guess]), or -1 if it's gone. */
@@ -900,7 +928,7 @@ object Reader {
             for (k in max(heardChunk, 0) until start) ahead += audio.getOrNull(k)?.size ?: 0
             val secs = ahead / SR
             val budget = when {
-                secs < 3 -> 450
+                secs < 3 -> 300
                 secs < 25 -> 900
                 secs < 70 -> 1800
                 else -> 3500
