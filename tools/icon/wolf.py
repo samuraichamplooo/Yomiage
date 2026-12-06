@@ -4,7 +4,6 @@ Writes Android vector drawables (foreground + monochrome) and an SVG preview.
 Usage: python3 wolf.py <res dir> <preview dir>"""
 import sys
 
-RES, PREVIEW = sys.argv[1], sys.argv[2]
 
 FUR = '#4B5466'       # charcoal
 FUR_DARK = '#343B49'  # shading on the cheeks and ears
@@ -152,38 +151,43 @@ def vector(paths, header):
 '''
 
 
-open(f'{RES}/drawable/ic_launcher_foreground.xml', 'w').write(
-    vector(layers, 'A charcoal wolf in round vermilion glasses, reading an open book in front of a pale moon.'))
+def main(RES, PREVIEW):
+    open(f'{RES}/drawable/ic_wolf_fg.xml', 'w').write(
+        vector(layers, 'A charcoal wolf in round vermilion glasses, reading an open book in front of a pale moon.'))
 
-# Monochrome (themed icons): one colour, details as holes.
-mono_head = poly(head) + poly(ear_l) + poly(mirror(ear_l))
-mono = [
-    (poly(ear_l) + poly(mirror(ear_l)), '#FFFFFF'),
-    (poly(head) + circle(EYE_L, EYE_Y, RIM) + circle(EYE_R, EYE_Y, RIM) + nose, '#FFFFFF'),
-    (circle(EYE_L, EYE_Y, 2.6) + circle(EYE_R, EYE_Y, 2.6), '#FFFFFF'),
-    (cover, '#FFFFFF'),
-]
-open(f'{RES}/drawable/ic_launcher_mono.xml', 'w').write(vector(mono, 'Themed-icon silhouette.'))
+    # Monochrome (themed icons): one colour, details as holes.
+    mono_head = poly(head) + poly(ear_l) + poly(mirror(ear_l))
+    mono = [
+        (poly(ear_l) + poly(mirror(ear_l)), '#FFFFFF'),
+        (poly(head) + circle(EYE_L, EYE_Y, RIM) + circle(EYE_R, EYE_Y, RIM) + nose, '#FFFFFF'),
+        (circle(EYE_L, EYE_Y, 2.6) + circle(EYE_R, EYE_Y, 2.6), '#FFFFFF'),
+        (cover, '#FFFFFF'),
+    ]
+    open(f'{RES}/drawable/ic_wolf_mono.xml', 'w').write(vector(mono, 'Themed-icon silhouette.'))
 
-# Preview: background like ic_launcher_bg, then the foreground, at full size and in a circle mask.
-def svg_paths(paths):
-    out = []
-    for d, c in paths:
-        fill = c[:7]
-        op = f' fill-opacity="{int(c[7:], 16) / 255:.2f}"' if len(c) == 9 else ''
-        rule = ' fill-rule="evenodd"' if 'a' in d else ''
-        out.append(f'<path d="{d}" fill="{fill}"{op}{rule}/>')
-    return '\n'.join(out)
+    # Preview: background like ic_launcher_bg, then the foreground, at full size and in a circle mask.
+    def svg_paths(paths):
+        out = []
+        for d, c in paths:
+            fill = c[:7]
+            op = f' fill-opacity="{int(c[7:], 16) / 255:.2f}"' if len(c) == 9 else ''
+            rule = ' fill-rule="evenodd"' if 'a' in d else ''
+            out.append(f'<path d="{d}" fill="{fill}"{op}{rule}/>')
+        return '\n'.join(out)
 
-g = f'<g transform="translate({PX} {PY}) scale({SCALE}) translate({-PX} {-PY})">{svg_paths(layers)}</g>'
-gm = f'<g transform="translate({PX} {PY}) scale({SCALE}) translate({-PX} {-PY})">{svg_paths(mono)}</g>'
-bg = '''<defs><radialGradient id="bg" cx="54" cy="48" r="76" gradientUnits="userSpaceOnUse">
-<stop offset="0" stop-color="#272B38"/><stop offset="1" stop-color="#0C0D12"/></radialGradient>
-<clipPath id="c"><circle cx="54" cy="54" r="36"/></clipPath>
-<clipPath id="s"><rect x="9" y="9" width="90" height="90" rx="26"/></clipPath></defs>'''
-open(f'{PREVIEW}/wolf.svg', 'w').write(
-    f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 108" width="990" height="324">{bg}'
-    f'<g clip-path="url(#s)"><rect width="108" height="108" fill="url(#bg)"/>{g}</g>'
-    f'<g transform="translate(111 0)"><g clip-path="url(#c)"><rect width="108" height="108" fill="url(#bg)"/>{g}</g></g>'
-    f'<g transform="translate(222 0)"><g clip-path="url(#c)"><rect width="108" height="108" fill="#3B4A5C"/>'
-    f'<g fill="#D7E3F4">{gm.replace("#FFFFFF", "#D7E3F4")}</g></g></g></svg>')
+    g = f'<g transform="translate({PX} {PY}) scale({SCALE}) translate({-PX} {-PY})">{svg_paths(layers)}</g>'
+    gm = f'<g transform="translate({PX} {PY}) scale({SCALE}) translate({-PX} {-PY})">{svg_paths(mono)}</g>'
+    bg = '''<defs><radialGradient id="bg" cx="54" cy="48" r="76" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#272B38"/><stop offset="1" stop-color="#0C0D12"/></radialGradient>
+    <clipPath id="c"><circle cx="54" cy="54" r="36"/></clipPath>
+    <clipPath id="s"><rect x="9" y="9" width="90" height="90" rx="26"/></clipPath></defs>'''
+    open(f'{PREVIEW}/wolf.svg', 'w').write(
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 108" width="990" height="324">{bg}'
+        f'<g clip-path="url(#s)"><rect width="108" height="108" fill="url(#bg)"/>{g}</g>'
+        f'<g transform="translate(111 0)"><g clip-path="url(#c)"><rect width="108" height="108" fill="url(#bg)"/>{g}</g></g>'
+        f'<g transform="translate(222 0)"><g clip-path="url(#c)"><rect width="108" height="108" fill="#3B4A5C"/>'
+        f'<g fill="#D7E3F4">{gm.replace("#FFFFFF", "#D7E3F4")}</g></g></g></svg>')
+
+
+if __name__ == '__main__':
+    main(sys.argv[1], sys.argv[2])

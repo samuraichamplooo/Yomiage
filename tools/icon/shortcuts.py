@@ -1,0 +1,163 @@
+"""Icons for Yomiage's two shortcut entries, in the same style as the wolf launcher icon:
+"Read my screen" (the wolf reading aloud, with sound waves) and "Tap to read" (a paw tapping a word).
+Usage: python3 shortcuts.py <res dir> <preview dir>"""
+import math
+import sys
+
+import wolf as W
+
+
+def sector(cx, cy, r_in, r_out, a0, a1, steps=24):
+    """A curved band (part of a ring) from angle a0 to a1 degrees: one sound wave."""
+    outer = [(cx + r_out * math.cos(math.radians(a0 + (a1 - a0) * i / steps)),
+              cy + r_out * math.sin(math.radians(a0 + (a1 - a0) * i / steps))) for i in range(steps + 1)]
+    inner = [(cx + r_in * math.cos(math.radians(a1 - (a1 - a0) * i / steps)),
+              cy + r_in * math.sin(math.radians(a1 - (a1 - a0) * i / steps))) for i in range(steps + 1)]
+    return 'M' + 'L'.join(f'{x:.2f},{y:.2f}' for x, y in outer + inner) + 'Z'
+
+
+def capsule_band(cx, cy, r, w, a0, a1, steps=24, cap=8):
+    """A sound wave with rounded ends, as one outline (so nothing cancels out where parts overlap)."""
+    pts = []
+    for i in range(steps + 1):                      # outer edge
+        a = math.radians(a0 + (a1 - a0) * i / steps)
+        pts.append((cx + (r + w / 2) * math.cos(a), cy + (r + w / 2) * math.sin(a)))
+    ex, ey = cx + r * math.cos(math.radians(a1)), cy + r * math.sin(math.radians(a1))
+    for i in range(1, cap):                         # round end
+        t = math.radians(a1) + math.pi * i / cap
+        pts.append((ex + w / 2 * math.cos(t), ey + w / 2 * math.sin(t)))
+    for i in range(steps + 1):                      # inner edge, back
+        a = math.radians(a1 - (a1 - a0) * i / steps)
+        pts.append((cx + (r - w / 2) * math.cos(a), cy + (r - w / 2) * math.sin(a)))
+    sx, sy = cx + r * math.cos(math.radians(a0)), cy + r * math.sin(math.radians(a0))
+    for i in range(1, cap):                         # round start
+        t = math.radians(a0) + math.pi + math.pi * i / cap
+        pts.append((sx + w / 2 * math.cos(t), sy + w / 2 * math.sin(t)))
+    return 'M' + 'L'.join(f'{x:.2f},{y:.2f}' for x, y in pts) + 'Z'
+
+
+# ------------------------------------------------------------------ Read my screen
+HEAD_SCALE, HEAD_PX, HEAD_PY = 0.64, 54, 50
+mouth = 'M50.6,70.4C52.6,72.2 55.4,72.2 57.4,70.4C56.8,73.6 55.4,74.6 54,74.6C52.6,74.6 51.2,73.6 50.6,70.4Z'
+head_layers = [layer for layer in W.layers if layer[1] not in (W.COVER, W.PAGE, W.PAGE_LINE)]
+# Drop the book's ribbon and the paws (the last layers), keep the face; add a mouth reading aloud.
+head_layers = [layer for layer in head_layers if layer[0] not in (W.ribbon, W.paw(37.5) + W.paw(70.5),
+                                                                  W.toes(37.5) + W.toes(70.5))]
+head_layers.append((mouth, W.INK))
+waves = ''.join(capsule_band(54, 57, r, 2.6, a0, a1)
+                for r in (24.5, 30.5) for a0, a1 in ((-32, 32), (148, 212)))
+
+# ------------------------------------------------------------------ Tap to read
+page = ('M37,26H71C73.2,26 75,27.8 75,30V78C75,80.2 73.2,82 71,82H37C34.8,82 33,80.2 33,78V30'
+        'C33,27.8 34.8,26 37,26Z')
+
+
+def bar(x0, x1, y, h=2.6):
+    r = h / 2
+    return (f'M{x0 + r:g},{y - r:g}H{x1 - r:g}A{r:g},{r:g} 0,0 1,{x1 - r:g},{y + r:g}H{x0 + r:g}'
+            f'A{r:g},{r:g} 0,0 1,{x0 + r:g},{y - r:g}Z')
+
+
+text_lines = bar(39, 69, 34) + bar(39, 64, 40) + bar(56, 69, 46) + bar(39, 66, 52) + bar(39, 58, 58)
+word = bar(38, 54, 46, 4.4)    # the word being read
+PAW_X, PAW_Y = 59, 64
+
+
+def paw_print(px, py):
+    """Main pad and four toes."""
+    pad = (f'M{px - 7:g},{py + 1:g}C{px - 7:g},{py - 5.5:g} {px + 7:g},{py - 5.5:g} {px + 7:g},{py + 1:g}'
+           f'C{px + 7:g},{py + 6:g} {px + 3:g},{py + 6.5:g} {px:g},{py + 6.5:g}'
+           f'C{px - 3:g},{py + 6.5:g} {px - 7:g},{py + 6:g} {px - 7:g},{py + 1:g}Z')
+    toes = (W.circle(px - 8.2, py - 6.6, 2.9) + W.circle(px - 3.1, py - 10.6, 3.1) +
+            W.circle(px + 3.1, py - 10.6, 3.1) + W.circle(px + 8.2, py - 6.6, 2.9))
+    return pad, toes
+
+
+pad, toes = paw_print(PAW_X, PAW_Y)
+ripple = W.ring(PAW_X, PAW_Y - 2, 17.2, 15.6)
+ripple2 = W.ring(PAW_X, PAW_Y - 2, 22.4, 21.2)
+
+read_layers = [(W.circle(54, 47, 28.5), W.MOON)]
+tap_layers = [
+    (ripple2, W.VERMILION + '66'),
+    (page, W.PAGE),
+    (text_lines, W.PAGE_LINE),
+    (word, W.VERMILION),
+    (ripple, W.VERMILION),
+    (pad + toes, W.FUR),
+]
+
+
+def group(paths, scale, px, py):
+    body = '\n'.join(
+        f'        <path android:fillColor="{W.android_color(c)}"'
+        f'{" android:fillType=" + chr(34) + "evenOdd" + chr(34) if "a" in d else ""}\n'
+        f'            android:pathData="{d}" />'
+        for d, c in paths)
+    return (f'    <group android:pivotX="{px}" android:pivotY="{py}" android:scaleX="{scale}" '
+            f'android:scaleY="{scale}">\n{body}\n    </group>')
+
+
+def vector(header, groups):
+    return f'''<?xml version="1.0" encoding="utf-8"?>
+<!-- {header} Generated by tools/icon/shortcuts.py. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+{chr(10).join(groups)}
+</vector>
+'''
+
+
+def svg_group(paths, scale, px, py, mono=None):
+    out = []
+    for d, c in paths:
+        fill = mono or c[:7]
+        op = f' fill-opacity="{int(c[7:], 16) / 255:.2f}"' if len(c) == 9 else ''
+        rule = ' fill-rule="evenodd"' if 'a' in d else ''
+        out.append(f'<path d="{d}" fill="{fill}"{op}{rule}/>')
+    return f'<g transform="translate({px} {py}) scale({scale}) translate({-px} {-py})">{"".join(out)}</g>'
+
+
+def main(res, preview):
+    read_fg = [(read_layers + head_layers, HEAD_SCALE, HEAD_PX, HEAD_PY), ([(waves, W.VERMILION)], 1, 54, 54)]
+    tap_fg = [(tap_layers, 1, 54, 54)]
+    # Themed icons: one colour, details cut out.
+    read_mono = [([(W.poly(W.head) + W.circle(W.EYE_L, W.EYE_Y, W.RIM) + W.circle(W.EYE_R, W.EYE_Y, W.RIM) + W.nose,
+                    '#FFFFFF'),
+                   (W.poly(W.ear_l) + W.poly(W.mirror(W.ear_l)), '#FFFFFF'),
+                   (W.circle(W.EYE_L, W.EYE_Y, 2.6) + W.circle(W.EYE_R, W.EYE_Y, 2.6), '#FFFFFF')],
+                  HEAD_SCALE, HEAD_PX, HEAD_PY),
+                 ([(waves, '#FFFFFF')], 1, 54, 54)]
+    mpad, mtoes = paw_print(54, 60)
+    tap_mono = [([(mpad, '#FFFFFF'), (mtoes, '#FFFFFF'), (W.ring(54, 58, 21, 18.6), '#FFFFFF')], 1, 54, 54)]
+
+    def write(name, header, groups):
+        open(f'{res}/drawable/{name}.xml', 'w').write(vector(header, [group(*g) for g in groups]))
+
+    write('ic_wolf_read_fg', 'Read my screen: the wolf in glasses reading aloud.', read_fg)
+    write('ic_wolf_read_mono', 'Read my screen, themed-icon silhouette.', read_mono)
+    write('ic_wolf_tap_fg', 'Tap to read: a wolf paw tapping a word on a page.', tap_fg)
+    write('ic_wolf_tap_mono', 'Tap to read, themed-icon silhouette.', tap_mono)
+
+    bg = '''<defs><radialGradient id="bg" cx="54" cy="48" r="76" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#272B38"/><stop offset="1" stop-color="#0C0D12"/></radialGradient>
+<clipPath id="s"><rect x="9" y="9" width="90" height="90" rx="26"/></clipPath></defs>'''
+    main_icon = svg_group(W.layers, W.SCALE, W.PX, W.PY)
+    tiles = []
+    for k, groups in enumerate([[(W.layers, W.SCALE, W.PX, W.PY)], read_fg, tap_fg]):
+        inner = ''.join(svg_group(*g) for g in groups)
+        tiles.append(f'<g transform="translate({k * 111} 0)"><g clip-path="url(#s)">'
+                     f'<rect width="108" height="108" fill="url(#bg)"/>{inner}</g></g>')
+    for k, groups in enumerate([read_mono, tap_mono]):
+        inner = ''.join(svg_group(p, s, x, y, mono='#D7E3F4') for p, s, x, y in groups)
+        tiles.append(f'<g transform="translate({(k + 3) * 111} 0)"><g clip-path="url(#s)">'
+                     f'<rect width="108" height="108" fill="#3B4A5C"/>{inner}</g></g>')
+    open(f'{preview}/shortcuts.svg', 'w').write(
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 552 108" width="1380" height="270">{bg}{"".join(tiles)}</svg>')
+
+
+if __name__ == '__main__':
+    main(sys.argv[1], sys.argv[2])

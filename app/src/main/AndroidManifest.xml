@@ -28,7 +28,7 @@
     <application
         android:name=".App"
         android:allowBackup="false"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_wolf"
         android:label="@string/app_name"
         android:largeHeap="true"
         android:supportsRtl="true"
@@ -71,7 +71,7 @@
             android:name=".TapToReadLauncher"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_tap_screen"
+            android:icon="@mipmap/ic_wolf_tap"
             android:label="@string/tap_to_read"
             android:targetActivity=".ReadScreenActivity">
             <intent-filter>
@@ -85,7 +85,7 @@
             android:name=".CreateShortcutActivity"
             android:excludeFromRecents="true"
             android:exported="true"
-            android:icon="@mipmap/ic_read_screen"
+            android:icon="@mipmap/ic_wolf_read"
             android:label="@string/yomiage_shortcut"
             android:theme="@style/Theme.Yomiage.Invisible">
             <intent-filter>
@@ -130,7 +130,7 @@
             android:name=".ReadScreenLauncher"
             android:enabled="true"
             android:exported="true"
-            android:icon="@mipmap/ic_read_screen"
+            android:icon="@mipmap/ic_wolf_read"
             android:label="@string/read_my_screen"
             android:targetActivity=".ReadScreenActivity">
             <intent-filter>

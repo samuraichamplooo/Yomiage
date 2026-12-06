@@ -2,7 +2,7 @@
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:enabled="true"
-        android:icon="@mipmap/ic_read_screen"
+        android:icon="@mipmap/ic_wolf_read"
         android:shortcutId="read_screen"
         android:shortcutLongLabel="@string/shortcut_read"
         android:shortcutShortLabel="@string/shortcut_read">
@@ -13,7 +13,7 @@
     </shortcut>
     <shortcut
         android:enabled="true"
-        android:icon="@mipmap/ic_tap_screen"
+        android:icon="@mipmap/ic_wolf_tap"
         android:shortcutId="tap_to_read"
         android:shortcutLongLabel="@string/shortcut_tap"
         android:shortcutShortLabel="@string/shortcut_tap">

@@ -23,7 +23,7 @@ class CreateShortcutActivity : Activity() {
                 val info = ShortcutInfo.Builder(this, if (tap) "pin_tap_to_read" else "pin_read_screen")
                     .setShortLabel(labels[which])
                     .setLongLabel(labels[which])
-                    .setIcon(Icon.createWithResource(this, if (tap) R.mipmap.ic_tap_screen else R.mipmap.ic_read_screen))
+                    .setIcon(Icon.createWithResource(this, if (tap) R.mipmap.ic_wolf_tap else R.mipmap.ic_wolf_read))
                     .setIntent(
                         Intent(this, ReadScreenActivity::class.java)
                             .setAction(if (tap) ReadScreenActivity.ACTION_TAP else ReadScreenActivity.ACTION_READ)
