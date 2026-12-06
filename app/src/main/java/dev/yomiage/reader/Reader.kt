@@ -983,7 +983,7 @@ object Reader {
 
         private fun newTrack(): AudioTrack {
             val min = AudioTrack.getMinBufferSize(SR, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            val bytes = max(min, SR / 5 * 2) // ~200 ms
+            val bytes = max(min, SR / 2 * 2) // ~500 ms: lets the phone use its power-saving audio path
             val t = AudioTrack.Builder()
                 .setAudioAttributes(attributes)
                 .setAudioFormat(
@@ -995,6 +995,9 @@ object Reader {
                 )
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .setBufferSizeInBytes(bytes)
+                // Speech doesn't need low latency: this lets the audio hardware do more of the work and
+                // the processor sleep in between.
+                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_POWER_SAVING)
                 .build()
             if (Build.VERSION.SDK_INT >= 31) {
                 try {

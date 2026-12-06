@@ -8,7 +8,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.os.SystemClock
 import dev.yomiage.reader.BlockKind
 import dev.yomiage.reader.Chunk
+import dev.yomiage.reader.Reader
 import dev.yomiage.reader.ReaderState
+import dev.yomiage.reader.Status
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -107,6 +109,9 @@ class FollowAlong(
     /** The page scrolled or the window changed: positions are stale, so measure again. */
     fun onScreenMoved() {
         if (session < 0 || chunk == null) return
+        // Done or stopped: nothing to follow, so don't measure the page each time you scroll.
+        val status = Reader.state.value.status
+        if (status != Status.Playing && status != Status.Paused && status != Status.Buffering) return
         moved = true
         _geometry.value = null
         measureLater(350)

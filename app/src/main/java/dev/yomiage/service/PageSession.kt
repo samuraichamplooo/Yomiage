@@ -376,7 +376,7 @@ class PageSession(
                         }
                     }
                 }
-                delay(600)
+                delay(1_000)
             }
         }
     }
@@ -492,7 +492,7 @@ class PageSession(
                 delay(1_100)   // screenshots are limited to about one a second
                 continue
             }
-            delay(700)
+            delay(1_000)
         }
         return null
     }

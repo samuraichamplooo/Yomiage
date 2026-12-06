@@ -786,10 +786,21 @@ fun PlayerDot(
 ) {
     val playing = state.status == Status.Playing
     val busy = state.status == Status.Buffering || state.status == Status.Preparing
-    val motion = rememberInfiniteTransition(label = "dot")
-    val glow by motion.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(2600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "glow",
-    )
+    // The slow glow is stepped about 12 times a second, and only while reading: an endless
+    // animation would redraw the dot at the screen's full rate (120 times a second) all the time.
+    var glow by remember { mutableStateOf(0f) }
+    LaunchedEffect(playing || busy) {
+        if (!(playing || busy)) {
+            glow = 0f
+            return@LaunchedEffect
+        }
+        val start = android.os.SystemClock.uptimeMillis()
+        while (true) {
+            val t = ((android.os.SystemClock.uptimeMillis() - start) % 5200L) / 5200f
+            glow = FastOutSlowInEasing.transform(if (t < 0.5f) t * 2f else 2f - t * 2f)
+            kotlinx.coroutines.delay(80)
+        }
+    }
     val gesture = remember { DotGesture() }
     val view = LocalView.current
     val progress = if (state.total > 0) (state.index.toFloat() / state.total).coerceIn(0f, 1f) else 0f
