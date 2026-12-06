@@ -150,6 +150,7 @@ object VoiceRouter {
             failed(context, engine, e)
             null
         }
+        // SynthCancelled goes to the caller: nothing failed, and nothing should be made instead.
     }
 
     /** Remembers why an online voice failed, pauses it, and mentions it now and then (not setup problems). */

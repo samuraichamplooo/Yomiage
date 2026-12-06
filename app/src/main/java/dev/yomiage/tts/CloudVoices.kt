@@ -26,6 +26,9 @@ class VoiceUnavailable(
     val retryAt: Long = 0L,
 ) : Exception(message)
 
+/** Making speech was called off (reading stopped, or another voice or speed): not a failure. */
+class SynthCancelled : Exception("cancelled")
+
 /** Groq's page for Orpheus, where it asks you to accept the model's terms. */
 const val ORPHEUS_TERMS_URL = "https://console.groq.com/playground?model=canopylabs%2Forpheus-v1-english"
 
@@ -73,6 +76,31 @@ object CloudVoices {
     @Volatile private var geminiModel = -1
     /** Models whose daily allowance is used up, and when it resets (midnight Pacific). */
     private val usedUp = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** When the last few Gemini voice requests were sent, to stay within 3 a minute (the free tier). */
+    private val sentAt = ArrayDeque<Long>()
+    private const val PER_MINUTE = 3
+
+    /** Waits, if needed, so no more than [PER_MINUTE] requests go out in any minute. */
+    private fun pace(alive: () -> Boolean) {
+        while (true) {
+            val now = System.currentTimeMillis()
+            val wait = synchronized(sentAt) {
+                while (sentAt.isNotEmpty() && now - sentAt.first() > 60_000L) sentAt.removeFirst()
+                if (sentAt.size < PER_MINUTE) {
+                    sentAt.addLast(now)
+                    0L
+                } else {
+                    sentAt.first() + 60_500L - now
+                }
+            }
+            if (wait <= 0L) return
+            val until = now + wait.coerceAtMost(1_000L)
+            while (System.currentTimeMillis() < until) {
+                if (!alive()) throw SynthCancelled()
+                Thread.sleep(200)
+            }
+        }
+    }
 
     /**
      * Each Gemini voice model has its own daily allowance, so when one is used up the next is tried.
@@ -92,9 +120,10 @@ object CloudVoices {
                 daily = true
                 continue
             }
-            var waits = 0
+            var waited = 0L
             while (true) {
                 try {
+                    pace(alive)
                     val bytes = if (interactions) geminiInteraction(key, model, text, voice.remote, style)
                     else geminiGenerate(key, model, text, voice.remote, style)
                     geminiModel = i
@@ -106,14 +135,20 @@ object CloudVoices {
                         last = e
                         break   // next model
                     }
-                    // Per minute: wait it out (twice at most), unless reading stopped meanwhile.
-                    if (++waits > 2 || !alive()) throw VoiceUnavailable("Usage limit reached for now.", limit = true)
-                    val until = System.currentTimeMillis() + e.retryMs.coerceIn(5_000L, 60_000L)
+                    // Per minute: wait as long as Google says (up to a few minutes in all), unless
+                    // reading stopped meanwhile.
+                    if (!alive()) throw SynthCancelled()
+                    val pause = e.retryMs.coerceIn(5_000L, 60_000L)
+                    waited += pause
+                    if (waited > 180_000L) throw VoiceUnavailable("Google's per-minute limit for Gemini voices keeps being hit.", limit = true)
+                    val until = System.currentTimeMillis() + pause
                     while (System.currentTimeMillis() < until) {
-                        if (!alive()) throw VoiceUnavailable("Stopped.")
+                        if (!alive()) throw SynthCancelled()
                         Thread.sleep(500)
                     }
                 } catch (e: VoiceUnavailable) {
+                    throw e
+                } catch (e: SynthCancelled) {
                     throw e
                 } catch (e: ModelGone) {
                     last = e

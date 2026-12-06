@@ -23,6 +23,7 @@ import dev.yomiage.data.Voices
 import dev.yomiage.data.VoiceEngine
 import dev.yomiage.tts.KokoroEngine
 import dev.yomiage.tts.SupertonicPack
+import dev.yomiage.tts.SynthCancelled
 import dev.yomiage.tts.VoiceRouter
 import dev.yomiage.tts.ModelManager
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -610,6 +611,9 @@ object Reader {
         val cond: Condition = lock.newCondition()
 
         @Volatile var epoch = 0
+        // Changes only when audio already made is no longer right (another voice or speed). Other
+        // changes just move sentences around: speech made meanwhile is matched back to its sentence.
+        @Volatile var voiceEpoch = 0
         var speedDirty = true
         var nativeSpeed = 1f          // used only if this phone can't time-stretch an AudioTrack
         @Volatile var stopped = false
@@ -744,6 +748,7 @@ object Reader {
 
         fun invalidateAllLocked() {
             epoch++
+            voiceEpoch++
             for (i in 0 until n) {
                 audio[i] = null
                 lengths[i] = -1
@@ -762,6 +767,9 @@ object Reader {
                 var ep = 0
                 var sp = 1f
                 var group: List<Int>? = null
+                var groupChunks: List<Chunk> = emptyList()
+                var one: Chunk? = null
+                var vep = 0
                 var groupTexts: List<String> = emptyList()
                 var groupBreaks: List<Boolean> = emptyList()
                 var lastGapMs = 0
@@ -777,11 +785,14 @@ object Reader {
                     gapMs = chunks[index].gapMs
                     v = voice
                     ep = epoch
+                    vep = voiceEpoch
+                    one = chunks[index]
                     sp = nativeSpeed
                     if (v.engine == VoiceEngine.GEMINI) {
                         val g = groupLocked(index)
                         if (g.size > 1) {
                             group = g
+                            groupChunks = g.map { chunks[it] }
                             groupTexts = g.map { chunks[it].text }
                             groupBreaks = g.mapIndexed { k, c -> k > 0 && chunks[c].block != chunks[g[k - 1]].block }
                             lastGapMs = chunks[g.last()].gapMs
@@ -794,7 +805,9 @@ object Reader {
                 // Several sentences in one Gemini request, then cut back into sentences.
                 if (group != null) {
                     val parts = try {
-                        VoiceRouter.synthGroup(ctx, groupTexts, groupBreaks, v) { !stopped && ep == epoch }
+                        VoiceRouter.synthGroup(ctx, groupTexts, groupBreaks, v) { !stopped && vep == voiceEpoch }
+                    } catch (e: SynthCancelled) {
+                        continue   // stopped, or another voice or speed: nothing to keep
                     } catch (e: Exception) {
                         Log.e(TAG, "group synth failed", e)
                         null
@@ -804,9 +817,11 @@ object Reader {
                         try {
                             if (stopped) return
                             loadingModel = false
-                            if (ep == epoch) {
-                                for ((k, idx) in group.withIndex()) {
-                                    if (idx >= n || audio[idx] != null) continue
+                            if (vep == voiceEpoch) {
+                                for ((k, guess) in group.withIndex()) {
+                                    // Sentences may have moved (an explanation came in): find each again.
+                                    val idx = indexOfLocked(groupChunks[k], guess)
+                                    if (idx < 0 || audio[idx] != null) continue
                                     // The natural pauses are already in Gemini's audio; only the last keeps its gap.
                                     val gap = if (k == group.size - 1) SR * lastGapMs / 1000 else 0
                                     val pcm = toPcm(parts[k], gap)
@@ -851,13 +866,14 @@ object Reader {
                 try {
                     if (stopped) return
                     loadingModel = false
-                    if (ep == epoch) {
+                    if (vep == voiceEpoch) {
+                        val at = one?.let { indexOfLocked(it, index) } ?: -1
                         if (error != null) {
                             failed = error
-                        } else if (pcm != null) {
-                            audio[index] = pcm
-                            lengths[index] = pcm.size
-                            speechLen[index] = speech
+                        } else if (pcm != null && at >= 0 && audio[at] == null) {
+                            audio[at] = pcm
+                            lengths[at] = pcm.size
+                            speechLen[at] = speech
                             evictLocked()
                         }
                     }
@@ -866,6 +882,13 @@ object Reader {
                     lock.unlock()
                 }
             }
+        }
+
+        /** Where [c] is now (it was at [guess]), or -1 if it's gone. */
+        private fun indexOfLocked(c: Chunk, guess: Int): Int {
+            if (guess in 0 until n && chunks[guess] === c) return guess
+            for (i in 0 until n) if (chunks[i] === c) return i
+            return -1
         }
 
         /**
