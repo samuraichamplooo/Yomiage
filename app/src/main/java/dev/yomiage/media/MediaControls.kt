@@ -166,6 +166,7 @@ object MediaControls {
     private fun update(st: ReaderState) {
         val nm = app.getSystemService(NotificationManager::class.java)
         if (st.status == Status.Idle) {
+            ReaderService.instance?.notPlayingInForeground(remove = true)
             nm.cancel(NOTIFICATION_ID)
             session?.let {
                 it.isActive = false
@@ -275,6 +276,9 @@ object MediaControls {
                 .setCategory(Notification.CATEGORY_TRANSPORT)
                 .build()
             nm.notify(NOTIFICATION_ID, notification)
+            // Playing: a media-playback service, so it isn't slowed down. Paused: an ordinary one again.
+            val service = ReaderService.instance
+            if (active) service?.playingInForeground(NOTIFICATION_ID, notification) else service?.notPlayingInForeground(remove = false)
         } catch (e: Exception) {
             Log.w(TAG, "media controls update failed", e)
         }

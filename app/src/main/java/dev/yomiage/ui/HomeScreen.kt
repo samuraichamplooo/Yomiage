@@ -1386,8 +1386,8 @@ private fun AdvancedSection(context: Context, settings: YSettings, modelReady: B
         Column(Modifier.padding(16.dp)) {
             Text("Speech threads", color = PaperWhite, fontSize = 15.sp)
             Text(
-                "How many processor cores Kokoro uses. 2 is plenty on most phones and easiest on the battery; " +
-                    "more can start the first sentence a little sooner but uses more power.",
+                "How many processor cores Kokoro uses. 4 keeps speech well ahead of reading, even at fast speeds; " +
+                    "fewer can fall behind and pause between sentences.",
                 color = Faint, fontSize = 12.sp, lineHeight = 16.sp,
             )
             Spacer(Modifier.height(10.dp))

@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Reading controls in the quick panel and on the lock screen. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- While reading, it runs as a media-playback service so Android doesn't slow it down. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <!-- To open Good Lock's gesture modules from the setup screen. -->
     <queries>
@@ -194,6 +197,7 @@
         <service
             android:name=".service.ReaderService"
             android:exported="true"
+            android:foregroundServiceType="mediaPlayback"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>

@@ -24,7 +24,8 @@ import java.util.concurrent.locks.ReentrantLock
 object KokoroEngine {
     private const val TAG = "KokoroEngine"
     const val SAMPLE_RATE = 24000
-    private val IDLE_UNLOAD_MS = TimeUnit.MINUTES.toMillis(5)
+    // Kept loaded a while after reading (memory only, no battery), so starting again is instant.
+    private val IDLE_UNLOAD_MS = TimeUnit.MINUTES.toMillis(15)
 
     private val lock = ReentrantLock()
     private var tts: OfflineTts? = null
@@ -66,6 +67,8 @@ object KokoroEngine {
             return
         }
         Thread({
+            // Its helper threads are made here: same priority as the reading threads.
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY)
             lock.lock()
             try {
                 ensure(context, voice)

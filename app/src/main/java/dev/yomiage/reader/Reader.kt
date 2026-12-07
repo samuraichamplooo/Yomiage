@@ -14,6 +14,7 @@ import android.media.PlaybackParams
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -649,8 +650,16 @@ object Reader {
 
         fun start() {
             publishLocked()
-            Thread({ generateLoop() }, "yomiage-gen").start()
-            Thread({ playLoop() }, "yomiage-play").start()
+            // Making speech gets the same priority as the app being read, so a busy page can't starve it;
+            // playing it gets audio priority, like any music player.
+            Thread({
+                Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
+                generateLoop()
+            }, "yomiage-gen").start()
+            Thread({
+                Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+                playLoop()
+            }, "yomiage-play").start()
         }
 
         fun stop() {
@@ -860,7 +869,7 @@ object Reader {
 
         private fun newTrack(): AudioTrack {
             val min = AudioTrack.getMinBufferSize(SR, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            val bytes = max(min, SR / 2 * 2) // ~500 ms: lets the phone use its power-saving audio path
+            val bytes = max(min, SR / 2 * 2) // ~500 ms: a cushion, so a slow sentence doesn't become a gap
             val t = AudioTrack.Builder()
                 .setAudioAttributes(attributes)
                 .setAudioFormat(
@@ -872,9 +881,6 @@ object Reader {
                 )
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .setBufferSizeInBytes(bytes)
-                // Speech doesn't need low latency: this lets the audio hardware do more of the work and
-                // the processor sleep in between.
-                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_POWER_SAVING)
                 .build()
             if (Build.VERSION.SDK_INT >= 31) {
                 try {

@@ -14,7 +14,7 @@ data class Settings(
     val autoOcr: Boolean = true,     // fall back to image text recognition when an app shares no text
     val bubbleMode: Int = BubbleMode.BROWSERS,
     val readUrls: Boolean = false,   // say "link" instead of spelling out web addresses
-    val threads: Int = 2,               // Kokoro's processor cores: 2 is fast enough and uses less battery
+    val threads: Int = 4,               // Kokoro's processor cores: 4 keeps speech well ahead of reading
     val bubbleRight: Boolean = true,
     val bubbleY: Float = 0.38f,      // fraction of screen height
     val barYdp: Int = 20,            // distance of the player bar from the bottom
@@ -99,8 +99,8 @@ object Prefs {
                 if (sp.getBoolean("showBubble", true)) d.bubbleMode else BubbleMode.OFF,
             ),
             readUrls = sp.getBoolean("readUrls", d.readUrls),
-            // Once: the old default of 4 becomes 2 (picking 4 again in settings keeps it).
-            threads = sp.getInt("threads", d.threads).let { if (it == 4 && !sp.getBoolean("threadsTuned", false)) 2 else it },
+            // Once: build 34's 2 goes back to 4 (2 fell behind at faster speeds). Picking 2 again keeps it.
+            threads = sp.getInt("threads", d.threads).let { if (it == 2 && !sp.getBoolean("threadsRestored", false)) 4 else it },
             bubbleRight = sp.getBoolean("bubbleRight", d.bubbleRight),
             bubbleY = sp.getFloat("bubbleY", d.bubbleY),
             barYdp = sp.getInt("barYdp", d.barYdp),
@@ -147,7 +147,7 @@ object Prefs {
             .putInt("bubbleMode", s.bubbleMode)
             .putBoolean("readUrls", s.readUrls)
             .putInt("threads", s.threads)
-            .putBoolean("threadsTuned", true)
+            .putBoolean("threadsRestored", true)
             .putBoolean("bubbleRight", s.bubbleRight)
             .putFloat("bubbleY", s.bubbleY)
             .putInt("barYdp", s.barYdp)

@@ -450,6 +450,38 @@ class ReaderService : AccessibilityService() {
 
     // ---------------------------------------------------------------- actions
 
+    private var foreground = false
+
+    /**
+     * While reading, Yomiage runs as a media-playback service (like a music app, with the reading
+     * controls as its notification), so Android doesn't slow it down when the screen is off or
+     * another app is busy. It costs no extra battery: it only stops the throttling.
+     */
+    fun playingInForeground(id: Int, notification: android.app.Notification) {
+        if (foreground) return
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(id, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else {
+                startForeground(id, notification)
+            }
+            foreground = true
+        } catch (e: Exception) {
+            Log.w(TAG, "couldn't run in the foreground", e)
+        }
+    }
+
+    /** Reading paused or stopped: an ordinary service again ([remove] also takes the notification away). */
+    fun notPlayingInForeground(remove: Boolean) {
+        if (!foreground) return
+        try {
+            stopForeground(if (remove) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
+        } catch (e: Exception) {
+            Log.w(TAG, "couldn't leave the foreground", e)
+        }
+        foreground = false
+    }
+
     fun warmUp() {
         if (ModelManager.isReady(this)) KokoroEngine.preload(this, Voices.byId(Prefs.current.voiceId))
     }
